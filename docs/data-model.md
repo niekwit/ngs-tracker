@@ -49,7 +49,7 @@ After a sample sheet is uploaded to a run and the confirmation step is completed
 
 ## Custom Analysis Scripts
 
-Scripts can be uploaded to a project (Python, R, Shell, Bash, Perl, MATLAB, Julia, Jupyter — auto-detected from the file extension). Each script can have multiple output files attached, with an optional description. A **Shared storage path** field stores the cloud or network location where the script output is made accessible to the researcher — separate from any backup locations.
+Scripts can be uploaded to a project (Python, R, Shell, Bash, Perl, MATLAB, Julia, Jupyter — auto-detected from the file extension). Each script can have multiple output files attached, with an optional description. A script's own description supports **Markdown** formatting, the same as a run's Notes field, and is rendered when viewing the script or project. A **Shared storage path** field stores the cloud or network location where the script output is made accessible to the researcher — separate from any backup locations.
 
 ### Slack notification
 

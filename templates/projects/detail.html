@@ -275,8 +275,8 @@
           </div>
           <div class="col-md-6">
             <label class="form-label fw-semibold mb-1">Description</label>
-            <input type="text" class="form-control form-control-sm" name="description"
-                   placeholder="What does this script do?">
+            <textarea class="form-control form-control-sm" name="description" rows="1"
+                      placeholder="What does this script do? (Markdown supported)"></textarea>
           </div>
           <div class="col-md-1">
             <button type="submit" class="btn btn-success btn-sm w-100">
@@ -316,7 +316,13 @@
               {% if s.language_icon %}<i class="{{ s.language_icon }} me-1" style="font-size:1em;{{ s.language_icon_style }}"></i>{% endif %}{{ s.language }}
             </span>
           </td>
-          <td class="text-muted small">{{ s.description or '—' }}</td>
+          <td class="text-muted small">
+            {% if s.description %}
+            <div class="md-content">{{ s.description }}</div>
+            {% else %}
+            —
+            {% endif %}
+          </td>
           <td>
             {% if s.output_files %}
             <span class="badge bg-body-secondary text-body border">{{ s.output_files|length }} file{{ 's' if s.output_files|length != 1 }}</span>

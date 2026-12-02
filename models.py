@@ -173,7 +173,7 @@ class ProjectScript(db.Model):
     original_filename = db.Column(db.String(255), nullable=False)
     stored_path = db.Column(db.String(500), nullable=False)
     language = db.Column(db.String(50), default="")
-    description = db.Column(db.String(255), default="")
+    description = db.Column(db.Text, default="")  # Markdown, rendered via .md-content
     shared_storage_path = db.Column(db.String(500), default="")
     uploaded_at = db.Column(db.DateTime, default=_now)
     trashed = db.Column(db.Boolean, default=False, nullable=False)

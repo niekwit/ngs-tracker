@@ -27,7 +27,7 @@
       </span>
     </h4>
     {% if script.description %}
-    <p class="text-muted mb-0 mt-1">{{ script.description }}</p>
+    <div class="text-muted mb-0 mt-1 md-content">{{ script.description }}</div>
     {% endif %}
     <span class="text-muted small">
       <i class="bi bi-calendar3 me-1"></i>{{ script.uploaded_at.strftime('%Y-%m-%d %H:%M') }}
@@ -228,9 +228,8 @@
         <div class="modal-body">
           <div class="mb-3">
             <label class="form-label fw-semibold">Description</label>
-            <input type="text" class="form-control" name="description"
-                   value="{{ script.description or '' }}"
-                   placeholder="What does this script do?">
+            <textarea class="form-control" name="description" rows="4"
+                      placeholder="What does this script do? (Markdown supported)">{{ script.description or '' }}</textarea>
           </div>
           <div class="mb-1">
             <label class="form-label fw-semibold">Language</label>
