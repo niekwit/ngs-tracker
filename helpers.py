@@ -416,11 +416,13 @@ def link_samples_to_run(run: WorkflowRun, project, candidates: list[dict]) -> di
     existing = {s.name: s for s in project.samples}
     linked_names = []
     created = 0
+    seen_names: set[str] = set()
 
     for c in candidates:
         name = (c.get("name") or "").strip()
-        if not name:
+        if not name or name in seen_names:
             continue
+        seen_names.add(name)
         description = (c.get("description") or "").strip()
         if name in existing:
             sample = existing[name]

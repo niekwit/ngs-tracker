@@ -548,6 +548,10 @@ ngs_tracker:
     - path: "results/counts/all_counts.tsv"
       type: results
       description: "Count matrix"
+    # Required for link_samples below — a samples.csv with a 'sample' column
+    - path: "config/samples.csv"
+      type: sample_info
+      description: "Sample sheet"
     - path: "results/mapping_rates.csv"
       type: mapping_rates
       description: "STAR alignment mapping rates"

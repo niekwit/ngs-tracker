@@ -401,7 +401,15 @@ def register(app):
     @_require_api_key
     def api_run_link_samples(id):
         run = db.get_or_404(WorkflowRun, id)
-        data = request.get_json(force=True, silent=True) or {}
+
+        raw_body = request.get_data()
+        data = request.get_json(silent=True)
+        if raw_body and data is None:
+            return jsonify({"error": "Invalid JSON body"}), 400
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            return jsonify({"error": "Request body must be a JSON object"}), 400
 
         prefix = data.get("prefix", "")
         prefix = prefix.strip() if isinstance(prefix, str) else ""
@@ -414,7 +422,10 @@ def register(app):
             for s in raw_samples:
                 if not isinstance(s, dict):
                     continue
-                name = str(s.get("name", "")).strip()
+                name = s.get("name")
+                if not isinstance(name, str):
+                    continue
+                name = name.strip()
                 if not name:
                     continue
                 candidates.append(
@@ -422,10 +433,12 @@ def register(app):
                 )
         else:
             candidates = None
+            # Newest first, so a stale earlier sample_info file isn't picked
+            # over one attached after re-registering an existing run.
             sample_info_files = [
                 f for f in run.attached_files if f.file_type == "sample_info"
             ]
-            for f in sample_info_files:
+            for f in reversed(sample_info_files):
                 stored = resolve_stored_path(f.stored_path)
                 if stored.exists():
                     extracted = extract_samples_from_sample_info(
