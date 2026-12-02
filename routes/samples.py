@@ -3,7 +3,11 @@ import json
 from flask import flash, redirect, render_template, request, url_for
 
 from config import db_log
-from helpers import extract_samples_from_config, extract_samples_from_sample_info
+from helpers import (
+    extract_samples_from_config,
+    extract_samples_from_sample_info,
+    link_samples_to_run,
+)
 from models import RunSample, Sample, WorkflowRun, db
 
 
@@ -113,12 +117,17 @@ def register(app):
         candidates = None
         for f in run.attached_files:
             if f.file_type == "config" and f.config_dict:
-                candidates = extract_samples_from_config(run.workflow_name, f.config_dict)
+                candidates = extract_samples_from_config(
+                    run.workflow_name, f.config_dict
+                )
                 if candidates:
                     break
 
         if not candidates:
-            flash("No extractable sample data found in the config for this workflow.", "warning")
+            flash(
+                "No extractable sample data found in the config for this workflow.",
+                "warning",
+            )
             return redirect(url_for("run_detail", id=id))
 
         if request.method == "POST":
@@ -141,17 +150,27 @@ def register(app):
                     if description and sample.description != description:
                         sample.description = description
                 else:
-                    sample = Sample(project_id=project.id, name=name, description=description)
+                    sample = Sample(
+                        project_id=project.id, name=name, description=description
+                    )
                     db.session.add(sample)
                     db.session.flush()
                     existing[name] = sample
-                    db_log("CREATE", "Sample", sample.id, f"{name} (project: {project.name})")
+                    db_log(
+                        "CREATE",
+                        "Sample",
+                        sample.id,
+                        f"{name} (project: {project.name})",
+                    )
                 rs = RunSample(run_id=id, sample_id=sample.id)
                 db.session.add(rs)
                 linked += 1
 
             db.session.commit()
-            flash(f"{linked} sample{'s' if linked != 1 else ''} linked from config.", "success")
+            flash(
+                f"{linked} sample{'s' if linked != 1 else ''} linked from config.",
+                "success",
+            )
             return redirect(url_for("run_detail", id=id))
 
         already_linked = {rs.sample.name for rs in run.run_samples}
@@ -174,47 +193,37 @@ def register(app):
             if f.file_type == "sample_info":
                 from pathlib import Path as _Path
                 from config import resolve_stored_path
+
                 stored = resolve_stored_path(f.stored_path)
                 if stored.exists():
-                    candidates = extract_samples_from_sample_info(run.workflow_name, stored)
+                    candidates = extract_samples_from_sample_info(
+                        run.workflow_name, stored
+                    )
                     if candidates:
                         break
 
         if not candidates:
-            flash("No extractable sample data found in the sample info file for this workflow.", "warning")
+            flash(
+                "No extractable sample data found in the sample info file for this workflow.",
+                "warning",
+            )
             return redirect(url_for("run_detail", id=id))
 
         if request.method == "POST":
-            RunSample.query.filter_by(run_id=id).delete()
-            db.session.flush()
-
-            project = run.project
-            existing = {s.name: s for s in project.samples}
-            linked = 0
-
+            candidates_to_link = []
             for i, c in enumerate(candidates):
                 if not request.form.get(f"include_{i}"):
                     continue
                 name = request.form.get(f"name_{i}", c["name"]).strip()
                 description = request.form.get(f"desc_{i}", c["description"]).strip()
-                if not name:
-                    continue
-                if name in existing:
-                    sample = existing[name]
-                    if description and sample.description != description:
-                        sample.description = description
-                else:
-                    sample = Sample(project_id=project.id, name=name, description=description)
-                    db.session.add(sample)
-                    db.session.flush()
-                    existing[name] = sample
-                    db_log("CREATE", "Sample", sample.id, f"{name} (project: {project.name})")
-                rs = RunSample(run_id=id, sample_id=sample.id)
-                db.session.add(rs)
-                linked += 1
+                candidates_to_link.append({"name": name, "description": description})
 
-            db.session.commit()
-            flash(f"{linked} sample{'s' if linked != 1 else ''} linked from sample info.", "success")
+            result = link_samples_to_run(run, run.project, candidates_to_link)
+            linked = result["linked"]
+            flash(
+                f"{linked} sample{'s' if linked != 1 else ''} linked from sample info.",
+                "success",
+            )
             return redirect(url_for("run_detail", id=id))
 
         already_linked = {rs.sample.name for rs in run.run_samples}
@@ -260,17 +269,19 @@ def register(app):
     @app.route("/projects/<int:id>/samples/clear-orphaned", methods=["POST"])
     def project_samples_clear_orphaned(id):
         from models import Project
+
         project = db.get_or_404(Project, id)
         orphans = [
-            s for s in project.samples
-            if all(rs.run.trashed for rs in s.run_samples)
+            s for s in project.samples if all(rs.run.trashed for rs in s.run_samples)
         ]
         n = len(orphans)
         if not n:
             flash("No orphaned samples found.", "info")
         else:
             for s in orphans:
-                db_log("DELETE", "Sample", s.id, f"{s.name} (orphaned, project id={id})")
+                db_log(
+                    "DELETE", "Sample", s.id, f"{s.name} (orphaned, project id={id})"
+                )
                 db.session.delete(s)
             db.session.commit()
             flash(f'{n} orphaned sample{"s" if n != 1 else ""} removed.', "success")

@@ -88,6 +88,23 @@ The sample sheet is rendered as a full scrollable table with a sticky header on 
 
 ![samples](_static/screenshots/samples.png)
 
+## Sample Info files
+
+Attach a file with type **Sample Info** to drive the **Samples from Sample Info** confirmation page (and the [`POST /api/runs/<id>/samples`](api.md#post-apirunsidsamples) endpoint), which link parsed samples into the project.
+
+Most workflows use a `config/samples.csv` with a `sample` column plus metadata columns — this is parsed generically, so any workflow following the convention works without code changes:
+
+- The `sample` column (case-insensitive) gives each sample's name; blank names and duplicates are skipped.
+- A description is built from whichever of these columns are present, in order: `genotype`, `treatment`, `condition`, `factor` — joined with spaces, skipping empty/`None`/`NA` values.
+- `reference: yes/true/1` appends `(reference)`.
+- A non-empty `control` column appends `(control: <value>)` — used by workflows (e.g. ChIP-seq, RIP-seq, eCLIP) where it names the input/control sample.
+- A `batch` column appends `(batch <value>)`, but only when the sheet has more than one distinct batch value.
+- Other columns (e.g. `adapter`, `url`) are ignored.
+
+For example, a row with `genotype=siCtrl, reference=yes` produces the description `siCtrl (reference)`.
+
+CRISPR screens are a special case: a `stats.csv` with `test`/`control` columns is tried first for that workflow, listing every sample named in either column.
+
 ## File attachments
 
 Multiple files can be uploaded at once. Each batch is assigned a **type** and an optional description:

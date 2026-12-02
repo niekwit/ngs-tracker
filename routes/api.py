@@ -12,6 +12,7 @@ GET  /api/runs/<id>           Single run.
 POST /api/runs                Create a run.
 PATCH /api/runs/<id>          Update status / notes / tags / backups.
 POST /api/runs/<id>/files     Attach a file from disk to a run.
+POST /api/runs/<id>/samples   Link samples to a run (from sample_info or explicit list).
 GET  /api/projects            List projects.
 GET  /api/researchers         List researchers.
 """
@@ -26,13 +27,15 @@ from pathlib import Path
 from flask import jsonify, request
 from werkzeug.utils import secure_filename
 
-from config import db_log, get_api_key, get_storage_path
+from config import db_log, get_api_key, get_storage_path, resolve_stored_path
 from helpers import (
     _parse_mapping_rates,
     _parse_snakemake_config,
     _parse_snakemake_errors,
     _parse_snakemake_log,
+    extract_samples_from_sample_info,
     find_duplicate_runs,
+    link_samples_to_run,
 )
 from mageck import default_comparison_name, normalise_cutoff, parse_mageck_results
 from models import (
@@ -245,7 +248,10 @@ def register(app):
         send_run_notification(run)
         resp = _run_dict(run)
         duplicates = find_duplicate_runs(
-            run.project_id, run.workflow_name, run.run_date, exclude_id=run.id,
+            run.project_id,
+            run.workflow_name,
+            run.run_date,
+            exclude_id=run.id,
             description=run.description or "",
             sample_names={rs.sample.name for rs in run.run_samples},
         )
@@ -388,6 +394,83 @@ def register(app):
                 "Could not parse as a MAGeCK gene summary (RRA); stored without hits"
             )
         return jsonify(result), 201
+
+    # ── Samples — link from sample_info or explicit list ─────────────────────
+
+    @app.route("/api/runs/<int:id>/samples", methods=["POST"])
+    @_require_api_key
+    def api_run_link_samples(id):
+        run = db.get_or_404(WorkflowRun, id)
+        data = request.get_json(force=True, silent=True) or {}
+
+        prefix = data.get("prefix", "")
+        prefix = prefix.strip() if isinstance(prefix, str) else ""
+
+        if "samples" in data:
+            raw_samples = data.get("samples")
+            if not isinstance(raw_samples, list):
+                return jsonify({"error": "'samples' must be a list of objects"}), 400
+            candidates = []
+            for s in raw_samples:
+                if not isinstance(s, dict):
+                    continue
+                name = str(s.get("name", "")).strip()
+                if not name:
+                    continue
+                candidates.append(
+                    {"name": name, "description": str(s.get("description", "")).strip()}
+                )
+        else:
+            candidates = None
+            sample_info_files = [
+                f for f in run.attached_files if f.file_type == "sample_info"
+            ]
+            for f in sample_info_files:
+                stored = resolve_stored_path(f.stored_path)
+                if stored.exists():
+                    extracted = extract_samples_from_sample_info(
+                        run.workflow_name, stored
+                    )
+                    if extracted:
+                        candidates = extracted
+                        break
+            if candidates is None:
+                if not sample_info_files:
+                    return (
+                        jsonify({"error": "Run has no 'sample_info' attachment"}),
+                        400,
+                    )
+                return (
+                    jsonify(
+                        {
+                            "error": "Could not extract samples from the run's "
+                            "sample_info file(s) — unsupported format or unparseable file"
+                        }
+                    ),
+                    400,
+                )
+
+        if prefix:
+            candidates = [
+                {"name": f"{prefix}{c['name']}", "description": c["description"]}
+                for c in candidates
+            ]
+
+        if not candidates:
+            return jsonify({"error": "No samples to link"}), 400
+
+        result = link_samples_to_run(run, run.project, candidates)
+        return (
+            jsonify(
+                {
+                    "run_id": run.id,
+                    "linked": result["linked"],
+                    "created": result["created"],
+                    "samples": result["samples"],
+                }
+            ),
+            201,
+        )
 
     # ── Projects ──────────────────────────────────────────────────────────────
 

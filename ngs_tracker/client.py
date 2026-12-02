@@ -237,6 +237,14 @@ def register_run(config: dict, status: str = "completed", log_file=None) -> int 
                              ``snakemake_log`` entries are parsed for runtime
                              if no other runtime source is available.
           description (str): Optional label shown in the UI.
+    link_samples (bool | dict, optional):
+        When set, calls ``POST /api/runs/<id>/samples`` after attaching files
+        to link samples parsed from the run's ``sample_info`` attachment.
+        Pass ``true`` to link with no name prefix, or a dict with ``prefix``
+        (str) prepended to every linked sample name — use this when different
+        data sets in one project reuse sample names (e.g. ``siCtrl_3``), so
+        they are linked as separate Sample records instead of merging.
+        Like the rest of this client, never raises; a failure is a warning.
     """
     cfg = config.get("ngs_tracker", {})
     if not cfg.get("enabled", False):
@@ -400,6 +408,31 @@ def register_run(config: dict, status: str = "completed", log_file=None) -> int 
                     _warn(f"  {path.name}: {warning}")
             else:
                 _warn(f"  Could not attach {path.name}: HTTP {r.status_code}")
+
+        # ── Link samples from sample_info (optional) ───────────────────────────
+        link_cfg = cfg.get("link_samples")
+        if link_cfg:
+            try:
+                link_payload = {}
+                if isinstance(link_cfg, dict) and link_cfg.get("prefix"):
+                    link_payload["prefix"] = link_cfg["prefix"]
+                r = _requests.post(
+                    f"{base}/runs/{run_id}/samples",
+                    headers=headers,
+                    json=link_payload,
+                    timeout=30,
+                )
+                if r.ok:
+                    rj = r.json()
+                    _info(
+                        f"  Linked {rj.get('linked', 0)} sample(s)"
+                        f" ({rj.get('created', 0)} new)"
+                    )
+                else:
+                    err = (r.json() or {}).get("error", "") if r.text else ""
+                    _warn(f"  Could not link samples: HTTP {r.status_code} {err}")
+            except Exception as exc:
+                _warn(f"  Could not link samples: {exc}")
 
         return run_id
 
