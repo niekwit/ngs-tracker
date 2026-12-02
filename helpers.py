@@ -1,4 +1,5 @@
 import csv
+import io
 import json
 import re
 from datetime import datetime
@@ -7,8 +8,8 @@ from pathlib import Path
 import requests
 import yaml
 
-from config import SETTINGS_DIR
-from models import AttachedFile, ProjectScript, ScriptOutputFile, WorkflowRun
+from config import SETTINGS_DIR, db_log
+from models import AttachedFile, ProjectScript, RunSample, Sample, ScriptOutputFile, WorkflowRun, db
 
 _JOURNAL_CACHE = SETTINGS_DIR / "journal_cache.json"
 _CROSSREF_UA = "NGS-Tracker/1.0 (mailto:nw416@cam.ac.uk)"
@@ -257,15 +258,8 @@ def extract_samples_from_config(workflow_name: str, config: dict) -> list[dict] 
     return None
 
 
-def extract_samples_from_sample_info(workflow_name: str, path: Path) -> list[dict] | None:
-    """Extract sample names from a sample_info file.
-
-    Returns list of {"name": str, "description": str} or None if unsupported/unparseable.
-
-    crispr-screens: stats.csv with 'test' and 'control' columns; unique names from both.
-    """
-    if workflow_name != "crispr-screens":
-        return None
+def _extract_crispr_screens_stats(path: Path) -> list[dict] | None:
+    """stats.csv with 'test' and 'control' columns; unique names from both."""
     try:
         with open(path, newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
@@ -287,6 +281,166 @@ def extract_samples_from_sample_info(workflow_name: str, path: Path) -> list[dic
         ]
     except Exception:
         return None
+
+
+_SAMPLES_CSV_DESC_COLUMNS = ("genotype", "treatment", "condition", "factor")
+_SAMPLES_CSV_EMPTY_VALUES = {"", "none", "na"}
+
+
+def _samples_csv_is_empty(value: str) -> bool:
+    return value.strip().lower() in _SAMPLES_CSV_EMPTY_VALUES
+
+
+def _samples_csv_normalise_header(header: str) -> str:
+    return header.strip().strip('"').lower()
+
+
+def _parse_samples_csv(path: Path) -> list[dict] | None:
+    """Generic parser for a 'samples.csv'-style sample sheet.
+
+    Any CSV/TSV with a 'sample' column (case-insensitive) is treated as a
+    sample sheet. Descriptive columns (genotype, treatment, condition,
+    factor), plus reference/control/batch flags, are folded into a
+    human-readable description per sample.
+    """
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            text = f.read()
+    except Exception:
+        return None
+    if not text.strip():
+        return None
+
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",\t;")
+    except csv.Error:
+        dialect = csv.get_dialect("excel")
+
+    try:
+        rows = list(csv.reader(io.StringIO(text), dialect))
+    except Exception:
+        return None
+    if not rows:
+        return None
+
+    header = [_samples_csv_normalise_header(h) for h in rows[0]]
+    if "sample" not in header:
+        return None
+
+    col_idx: dict[str, int] = {}
+    for col in ("sample", *_SAMPLES_CSV_DESC_COLUMNS, "reference", "control", "batch"):
+        if col in header:
+            col_idx[col] = header.index(col)
+
+    data_rows = [row for row in rows[1:] if any(cell.strip() for cell in row)]
+
+    def get(row: list[str], col: str) -> str:
+        idx = col_idx.get(col)
+        if idx is None or idx >= len(row):
+            return ""
+        return row[idx].strip()
+
+    show_batch = False
+    if "batch" in col_idx:
+        batch_values = {
+            v for row in data_rows if not _samples_csv_is_empty(v := get(row, "batch"))
+        }
+        show_batch = len(batch_values) > 1
+
+    seen: set[str] = set()
+    results = []
+    for row in data_rows:
+        name = get(row, "sample")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+
+        desc_parts = [
+            v
+            for col in _SAMPLES_CSV_DESC_COLUMNS
+            if col in col_idx and not _samples_csv_is_empty(v := get(row, col))
+        ]
+        description = " ".join(desc_parts)
+
+        if "reference" in col_idx and get(row, "reference").lower() in (
+            "yes",
+            "true",
+            "1",
+        ):
+            description += " (reference)"
+
+        control_val = get(row, "control")
+        if "control" in col_idx and not _samples_csv_is_empty(control_val):
+            description += f" (control: {control_val})"
+
+        batch_val = get(row, "batch")
+        if show_batch and not _samples_csv_is_empty(batch_val):
+            description += f" (batch {batch_val})"
+
+        results.append({"name": name, "description": description.strip()})
+
+    return results or None
+
+
+def extract_samples_from_sample_info(
+    workflow_name: str, path: Path
+) -> list[dict] | None:
+    """Extract sample names from a sample_info file.
+
+    Returns list of {"name": str, "description": str} or None if unsupported/unparseable.
+
+    crispr-screens: stats.csv with 'test'/'control' columns, tried first for
+    that workflow. Otherwise (and as a fallback for crispr-screens), any
+    CSV/TSV with a 'sample' column is parsed generically — see
+    _parse_samples_csv.
+    """
+    if workflow_name == "crispr-screens":
+        result = _extract_crispr_screens_stats(path)
+        if result:
+            return result
+    return _parse_samples_csv(path)
+
+
+def link_samples_to_run(run: WorkflowRun, project, candidates: list[dict]) -> dict:
+    """Replace a run's RunSample links from {"name", "description"} candidates.
+
+    Reuses a project's existing Sample by name, updating its description only
+    when a new non-empty one differs, and otherwise creates a new Sample
+    (logged with db_log). Commits the session.
+
+    Returns {"linked": n, "created": n_new, "samples": [name, ...]}.
+    """
+    RunSample.query.filter_by(run_id=run.id).delete()
+    db.session.flush()
+
+    existing = {s.name: s for s in project.samples}
+    linked_names = []
+    created = 0
+    seen_names: set[str] = set()
+
+    for c in candidates:
+        name = (c.get("name") or "").strip()
+        if not name or name in seen_names:
+            continue
+        seen_names.add(name)
+        description = (c.get("description") or "").strip()
+        if name in existing:
+            sample = existing[name]
+            if description and sample.description != description:
+                sample.description = description
+        else:
+            sample = Sample(project_id=project.id, name=name, description=description)
+            db.session.add(sample)
+            db.session.flush()
+            existing[name] = sample
+            created += 1
+            db_log("CREATE", "Sample", sample.id, f"{name} (project: {project.name})")
+        rs = RunSample(run_id=run.id, sample_id=sample.id)
+        db.session.add(rs)
+        linked_names.append(name)
+
+    db.session.commit()
+    return {"linked": len(linked_names), "created": created, "samples": linked_names}
 
 
 def _parse_snakemake_config(path: Path) -> str | None:

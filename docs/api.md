@@ -50,6 +50,7 @@ Change host/port via `NGS_HOST` and `NGS_PORT` environment variables (see [Insta
 | `POST` | `/api/runs` | Yes | Create a new run |
 | `PATCH` | `/api/runs/<id>` | Yes | Update a run |
 | `POST` | `/api/runs/<id>/files` | Yes | Attach a file from disk to a run |
+| `POST` | `/api/runs/<id>/samples` | Yes | Link samples to a run |
 | `GET` | `/api/projects` | Yes | List projects |
 | `GET` | `/api/researchers` | Yes | List researchers |
 
@@ -335,6 +336,59 @@ onsuccess:
 
 ---
 
+## `POST /api/runs/<id>/samples`
+
+Link samples to a run — reusing or creating `Sample` records by name within the run's project — exactly as the **Samples from Sample Info** confirmation page does in the UI. Replaces the run's existing sample links.
+
+By default, samples are extracted from the run's `sample_info` attachment (see [Sample Info files](runs.md#sample-info-files)). If the run has several `sample_info` files, the first one that yields samples is used. You can instead pass an explicit list of samples in the request body.
+
+**Request body** — JSON (all fields optional)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `samples` | array of objects | Explicit samples instead of parsing the `sample_info` attachment — each `{"name": ..., "description": ...}` |
+| `prefix` | string | Prepended to every sample name. Samples are matched by name **per project** — use this so data sets that reuse names (e.g. `siCtrl_3`) don't merge into one sample record |
+
+**Response** — HTTP `201`
+
+```json
+{"run_id": 42, "linked": 6, "created": 2, "samples": ["siCtrl_1", "siCtrl_2", "siKD_1"]}
+```
+
+| Status | Meaning |
+|--------|---------|
+| `400` | No samples could be extracted — no `sample_info` attachment, an unsupported format, or an unparseable file; or `samples` was malformed |
+| `404` | Run not found |
+
+**curl**
+
+```bash
+# From the run's sample_info attachment
+curl -X POST http://127.0.0.1:5000/api/runs/42/samples \
+  -H "X-Api-Key: $KEY"
+
+# From an explicit list, with a prefix to avoid name collisions
+curl -X POST http://127.0.0.1:5000/api/runs/42/samples \
+  -H "X-Api-Key: $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prefix": "GSE233957_",
+    "samples": [
+      {"name": "siCtrl_1", "description": "siCtrl"},
+      {"name": "siKD_1", "description": "siKD"}
+    ]
+  }'
+```
+
+**Python**
+
+```python
+resp = requests.post(f"{BASE}/runs/42/samples", headers=headers, json={"prefix": "GSE233957_"})
+print(resp.json())
+```
+
+---
+
 ## `GET /api/projects`
 
 List all projects, ordered by group → researcher → project name.
@@ -494,6 +548,10 @@ ngs_tracker:
     - path: "results/counts/all_counts.tsv"
       type: results
       description: "Count matrix"
+    # Required for link_samples below — a samples.csv with a 'sample' column
+    - path: "config/samples.csv"
+      type: sample_info
+      description: "Sample sheet"
     - path: "results/mapping_rates.csv"
       type: mapping_rates
       description: "STAR alignment mapping rates"
@@ -504,6 +562,13 @@ ngs_tracker:
     - path: "logs/snakemake/*.log"
       type: snakemake_log
       description: "Snakemake log"
+
+  # Link samples parsed from the 'sample_info' file attached above, after
+  # files are attached. true, or a dict with 'prefix' to prepend to every
+  # linked sample name (avoids merging reused names like 'siCtrl_3' across
+  # data sets within the same project).
+  link_samples:
+    prefix: "GSE233957_"
 ```
 
 A fully commented template is included in the package at

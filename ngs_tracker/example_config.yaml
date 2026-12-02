@@ -54,6 +54,11 @@ ngs_tracker:
       type: results
       description: "Count matrix"
 
+    # Required for link_samples below — a samples.csv with a 'sample' column
+    - path: "config/samples.csv"
+      type: sample_info
+      description: "Sample sheet"
+
     - path: "results/mapping_rates.csv"
       type: mapping_rates
       description: "STAR alignment mapping rates"
@@ -68,3 +73,11 @@ ngs_tracker:
     - path: "logs/snakemake/*.log"
       type: snakemake_log
       description: "Snakemake log"
+
+  # Link samples parsed from the 'sample_info' file attached above, after
+  # files are attached. Set to true, or a dict with 'prefix' to prepend to
+  # every linked sample name — use this when different data sets in one
+  # project reuse sample names (e.g. "siCtrl_3"), so they don't merge.
+  # link_samples: true
+  # link_samples:
+  #   prefix: "GSE233957_"
