@@ -59,7 +59,10 @@ def parse_mageck_results(
     try:
         cutoff_column, cutoff_value = normalise_cutoff(cutoff_column, cutoff_value)
         with open(path, newline="", encoding="utf-8-sig") as f:
-            reader = csv.DictReader(f, delimiter="\t")
+            header = f.readline()
+            delimiter = "," if header.count(",") > header.count("\t") else "\t"
+            f.seek(0)
+            reader = csv.DictReader(f, delimiter=delimiter)
             fields = reader.fieldnames or []
             if "id" not in fields or any(
                 f"{p}|{cutoff_column}" not in fields for p in _DIRECTIONS.values()
