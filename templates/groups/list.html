@@ -32,7 +32,7 @@
         <a href="{{ url_for('group_detail', id=group.id) }}" class="btn btn-sm btn-outline-primary btn-xs">View</a>
         <a href="{{ url_for('group_edit', id=group.id) }}" class="btn btn-sm btn-outline-secondary btn-xs">Edit</a>
         <form method="POST" action="{{ url_for('group_delete', id=group.id) }}" class="ms-auto"
-              onsubmit="return confirm('Delete group "{{ group.name }}" and all its data?')">
+              data-confirm="Delete group &quot;{{ group.name }}&quot; and all its data?">
           <button class="btn btn-sm btn-outline-danger btn-xs">Delete</button>
         </form>
       </div>

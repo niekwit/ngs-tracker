@@ -675,7 +675,7 @@
               <i class="bi bi-download"></i>
             </a>
             <form method="POST" action="{{ url_for('file_delete', id=f.id) }}" class="d-inline"
-                  onsubmit="return confirm('Delete file {{ f.original_filename }}?')">
+                  data-confirm="Delete file {{ f.original_filename }}?">
               <button class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button>
             </form>
           </td>

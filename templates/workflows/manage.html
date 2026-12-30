@@ -135,7 +135,7 @@
           </td>
           <td class="text-end align-middle">
             <form method="POST"
-                  onsubmit="return confirm('Remove workflow {{ wf.name }}?')">
+                  data-confirm="Remove workflow {{ wf.name }}?">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="name" value="{{ wf.name }}">
               <button class="btn btn-xs btn-outline-danger">
@@ -231,7 +231,7 @@
                   <i class="bi bi-pencil"></i>
                 </button>
                 <form action="{{ url_for('crispr_libraries_manage') }}" method="POST"
-                      onsubmit="return confirm('Remove library {{ lib.name }}?')">
+                      data-confirm="Remove library {{ lib.name }}?">
                   <input type="hidden" name="action" value="delete">
                   <input type="hidden" name="name" value="{{ lib.name }}">
                   <button class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button>
@@ -353,7 +353,7 @@
               <i class="bi bi-plus-lg me-1"></i>Use
             </a>
             <form method="POST" action="{{ url_for('template_delete', tid=t.id) }}"
-                  class="d-inline" onsubmit="return confirm('Delete template &quot;{{ t.name }}&quot;?')">
+                  class="d-inline" data-confirm="Delete template &quot;{{ t.name }}&quot;?">
               <button class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button>
             </form>
           </td>
