@@ -1,7 +1,6 @@
 """PDF report generation for a single workflow run."""
 
 import io
-import json
 import textwrap
 from xml.sax.saxutils import escape
 
@@ -66,6 +65,11 @@ _TABLE_HEADER_STYLE = TableStyle(
 
 def _p(text, style=_BODY):
     return Paragraph(escape(str(text)) if text else "", style)
+
+
+def _table(rows, colWidths):
+    # Rows may be split, or one that is taller than a page stops the report
+    return Table(rows, colWidths=colWidths, splitInRow=1)
 
 
 def _link_p(url, style=_BODY):
@@ -234,7 +238,7 @@ def _build_cover_pdf(run, mapping_rate_cutoff: float, workflow_url: str | None) 
         summary_rows.append(["Created by", _p(run.created_by)])
     if run.description:
         summary_rows.append(["Description", _p(run.description)])
-    summary_table = Table(
+    summary_table = _table(
         [[_p(k, _key_style), v] for k, v in summary_rows],
         colWidths=[4 * cm, 12.7 * cm],
     )
@@ -258,7 +262,7 @@ def _build_cover_pdf(run, mapping_rate_cutoff: float, workflow_url: str | None) 
             backup_rows.append([f"{b['location']} (removed)", "Yes", b.get("path") or "—"])
     if run.shared_storage_path:
         backup_rows.append(["Shared storage", "—", run.shared_storage_path])
-    backup_table = Table(
+    backup_table = _table(
         [[_p(c) for c in row] for row in backup_rows],
         colWidths=[5 * cm, 2.7 * cm, 9 * cm],
     )
@@ -277,7 +281,7 @@ def _build_cover_pdf(run, mapping_rate_cutoff: float, workflow_url: str | None) 
     story.append(_p("Samples", _H2))
     if run.run_samples:
         sample_rows = [["Sample"]] + [[rs.sample.name] for rs in run.run_samples]
-        sample_table = Table([[_p(c) for c in row] for row in sample_rows], colWidths=[16.7 * cm])
+        sample_table = _table([[_p(c) for c in row] for row in sample_rows], colWidths=[16.7 * cm])
         sample_table.setStyle(_TABLE_HEADER_STYLE)
         story.append(sample_table)
     else:
@@ -310,12 +314,12 @@ def _build_cover_pdf(run, mapping_rate_cutoff: float, workflow_url: str | None) 
 
     # Mapping rates
     mr_files = [
-        f for f in run.attached_files if f.file_type == "mapping_rates" and f.parsed_config
+        f for f in run.attached_files if f.file_type == "mapping_rates" and f.config_dict
     ]
     if mr_files:
         story.append(_p("Mapping Rates", _H2))
         for mf in mr_files:
-            mr = json.loads(mf.parsed_config)
+            mr = mf.config_dict
             story.append(
                 _p(
                     f"{mf.original_filename} — cutoff: {mapping_rate_cutoff}%",
@@ -326,7 +330,7 @@ def _build_cover_pdf(run, mapping_rate_cutoff: float, workflow_url: str | None) 
             for sample, rate in zip(mr.get("samples", []), mr.get("rates", [])):
                 passed = rate >= mapping_rate_cutoff
                 rows.append([sample, f"{rate:.2f}", "OK" if passed else "BELOW CUTOFF"])
-            mr_table = Table([[_p(c) for c in row] for row in rows], colWidths=[8 * cm, 4.7 * cm, 4 * cm])
+            mr_table = _table([[_p(c) for c in row] for row in rows], colWidths=[8 * cm, 4.7 * cm, 4 * cm])
             style_cmds = list(_TABLE_HEADER_STYLE.getCommands())
             for i, (_, rate) in enumerate(
                 zip(mr.get("samples", []), mr.get("rates", [])), start=1

@@ -24,9 +24,9 @@ from helpers import (
     extract_samples_from_sample_info,
     find_all_duplicate_run_ids,
     find_duplicate_runs,
-    get_journal_name,
 )
 from mageck import build_overlap_xlsx, find_overlaps, run_comparisons
+from publications import journal_of
 from report import build_run_report_pdf
 from models import (
     FILE_TYPES,
@@ -259,7 +259,7 @@ def register(app):
                     Project.publication_url.isnot(None),
                     Project.publication_url != "",
                 ).all()
-                if get_journal_name(p.publication_url) == journal_filter
+                if journal_of(p.publication_url) == journal_filter
             }
             runs = [r for r in runs if r.project_id in pub_project_ids]
         if tag_filters:

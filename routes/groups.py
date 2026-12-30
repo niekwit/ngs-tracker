@@ -5,6 +5,19 @@ from helpers import _format_file_size, _project_disk_bytes
 from models import ResearchGroup, db
 
 
+def _name_conflict(name: str, group: ResearchGroup | None = None) -> str | None:
+    """Why a group cannot get this name, or None if it can."""
+    other = ResearchGroup.query.filter_by(name=name).first()
+    if other is None or other is group:
+        return None
+    if other.trashed:
+        return (
+            f'A group named "{name}" is in the trash. Restore it, delete it '
+            "permanently, or choose another name."
+        )
+    return "A group with that name already exists."
+
+
 def register(app):
     @app.route("/groups")
     def groups_list():
@@ -35,8 +48,8 @@ def register(app):
             if not name:
                 flash("Group name is required.", "danger")
                 return render_template("groups/form.html", group=None)
-            if ResearchGroup.query.filter_by(name=name).first():
-                flash("A group with that name already exists.", "danger")
+            if conflict := _name_conflict(name):
+                flash(conflict, "danger")
                 return render_template("groups/form.html", group=None)
             group = ResearchGroup(name=name, description=description)
             db.session.add(group)
@@ -53,6 +66,9 @@ def register(app):
             name = request.form.get("name", "").strip()
             if not name:
                 flash("Group name is required.", "danger")
+                return render_template("groups/form.html", group=group)
+            if conflict := _name_conflict(name, group):
+                flash(conflict, "danger")
                 return render_template("groups/form.html", group=group)
             group.name = name
             group.description = request.form.get("description", "").strip()

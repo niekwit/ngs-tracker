@@ -5,7 +5,6 @@ from datetime import datetime
 from flask import render_template
 from sqlalchemy import func
 
-from helpers import get_journal_name
 from models import (
     Project,
     Researcher,
@@ -15,6 +14,7 @@ from models import (
     project_is_active,
     run_is_active,
 )
+from publications import journal_of
 
 
 def register(app):
@@ -122,7 +122,7 @@ def register(app):
         ).all()
         journal_counts: Counter = Counter()
         for p in doi_projects:
-            j = get_journal_name(p.publication_url)
+            j = journal_of(p.publication_url)
             if j:
                 journal_counts[j] += 1
         published_by_journal = [

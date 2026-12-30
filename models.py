@@ -451,11 +451,35 @@ class AttachedFile(db.Model):
 
     @property
     def config_dict(self):
-        if self.parsed_config:
-            import json
+        """The data parsed from the file, or None if there is none for its type.
 
-            return json.loads(self.parsed_config)
-        return None
+        Older versions kept the data of the previous type when the type of a
+        file was changed, so the data may belong to another type.
+        """
+        if not self.parsed_config:
+            return None
+        import json
+
+        data = json.loads(self.parsed_config)
+        if not isinstance(data, dict):
+            return None
+        if self.file_type == "mapping_rates":
+            samples, rates = data.get("samples"), data.get("rates")
+            if (
+                not isinstance(samples, list)
+                or not isinstance(rates, list)
+                or len(samples) != len(rates)
+                or not all(isinstance(r, (int, float)) for r in rates)
+            ):
+                return None
+        elif self.file_type == "mageck_results":
+            for direction in ("enriched", "depleted"):
+                hits = data.get(direction)
+                if not isinstance(hits, list) or not all(
+                    isinstance(h, dict) and "gene" in h for h in hits
+                ):
+                    return None
+        return data
 
 
 class Sample(db.Model):

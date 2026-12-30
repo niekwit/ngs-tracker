@@ -21,11 +21,11 @@
           <div class="mb-3">
             <label class="form-label fw-semibold">Group name <span class="text-danger">*</span></label>
             <input type="text" class="form-control" name="name"
-                   value="{{ group.name if group else '' }}" required autofocus>
+                   value="{{ request.form.get('name', group.name if group else '') }}" required autofocus>
           </div>
           <div class="mb-4">
             <label class="form-label fw-semibold">Description</label>
-            <textarea class="form-control" name="description" rows="3">{{ group.description if group else '' }}</textarea>
+            <textarea class="form-control" name="description" rows="3">{{ request.form.get('description', group.description if group else '') }}</textarea>
           </div>
           <div class="d-flex gap-2">
             <button type="submit" class="btn btn-primary">

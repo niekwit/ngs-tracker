@@ -386,9 +386,9 @@
 {% endif %}
 
 <!-- Mapping rates charts -->
-{% set mr_files = run.attached_files | selectattr('file_type', 'eq', 'mapping_rates') | selectattr('parsed_config') | list %}
+{% set mr_files = run.attached_files | selectattr('file_type', 'eq', 'mapping_rates') | selectattr('config_dict') | list %}
 {% for mf in mr_files %}
-{% set mr = mf.parsed_config | from_json %}
+{% set mr = mf.config_dict %}
 <div class="card mb-3">
   <div class="card-header d-flex align-items-center gap-2">
     <i class="bi bi-bar-chart-fill" style="color:#20c997;"></i>
@@ -840,7 +840,7 @@
   toggle();
 })();
 </script>
-{% set mr_files_scripts = run.attached_files | selectattr('file_type', 'eq', 'mapping_rates') | selectattr('parsed_config') | list %}
+{% set mr_files_scripts = run.attached_files | selectattr('file_type', 'eq', 'mapping_rates') | selectattr('config_dict') | list %}
 {% if mr_files_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script>

@@ -16,6 +16,22 @@ from helpers import (
 from mageck import default_comparison_name, normalise_cutoff, parse_mageck_results
 from models import FILE_TYPES, AttachedFile, SampleSheet, WorkflowRun, db
 
+# Types whose content is shown on the run page
+_PARSED_TYPES = ("config", "mapping_rates", "mageck_results")
+
+
+def _parse_as(file_type: str, stored_path: Path, filename: str) -> str | None:
+    """Parse a stored file as the given type. MAGeCK results get the default cutoff."""
+    if file_type == "config":
+        return _parse_snakemake_config(stored_path)
+    if file_type == "mapping_rates":
+        return _parse_mapping_rates(stored_path)
+    if file_type == "mageck_results":
+        return parse_mageck_results(
+            stored_path, None, None, default_comparison_name(filename)
+        )
+    return None
+
 
 def register(app):
     @app.route("/runs/<int:id>/upload", methods=["POST"])
@@ -174,7 +190,21 @@ def register(app):
         new_name = request.form.get("original_filename", "").strip()
         if new_name:
             f.original_filename = new_name
-        f.file_type = request.form.get("file_type", f.file_type)
+        file_type = request.form.get("file_type", f.file_type)
+        if file_type not in FILE_TYPES:
+            flash("Invalid file type.", "danger")
+            return redirect(url_for("run_detail", id=run_id))
+        if file_type != f.file_type:
+            f.file_type = file_type
+            f.parsed_config = _parse_as(
+                file_type, resolve_stored_path(f.stored_path), f.original_filename
+            )
+            if file_type in _PARSED_TYPES and not f.parsed_config:
+                flash(
+                    f'"{f.original_filename}" could not be read as {f.type_label}. '
+                    "The type was changed, but no data is shown for it.",
+                    "warning",
+                )
         f.description = request.form.get("description", "").strip()
         db.session.commit()
         db_log(
