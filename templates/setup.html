@@ -351,8 +351,8 @@
     <div class="alert alert-danger py-2 mb-3 d-flex align-items-center gap-2">
       <i class="bi bi-shield-exclamation fs-5"></i>
       <span>
-        <strong>Snapshot integrity failure</strong> — one or more snapshots have a SHA-256 checksum mismatch,
-        indicating possible file corruption. Take a fresh snapshot and investigate before relying on these for recovery.
+        <strong>Snapshot integrity failure</strong> — one or more snapshots failed SQLite's integrity check
+        when they were made, or changed on disk since. Take a fresh snapshot and investigate before relying on these for recovery.
       </span>
     </div>
     {% endif %}
@@ -378,9 +378,9 @@
               <td class="font-monospace small align-middle">{{ snap.label }}</td>
               <td class="align-middle">
                 {% if snap.integrity == 'ok' %}
-                <span class="badge bg-success" title="SHA-256 verified"><i class="bi bi-shield-check me-1"></i>OK</span>
+                <span class="badge bg-success" title="Passed the integrity check, and unchanged since"><i class="bi bi-shield-check me-1"></i>OK</span>
                 {% elif snap.integrity == 'fail' %}
-                <span class="badge bg-danger" title="SHA-256 mismatch — file may be corrupted"><i class="bi bi-shield-exclamation me-1"></i>Failed</span>
+                <span class="badge bg-danger" title="Failed the integrity check, or the file changed since"><i class="bi bi-shield-exclamation me-1"></i>Failed</span>
                 {% else %}
                 <span class="badge bg-secondary" title="No checksum stored (snapshot predates integrity checks)"><i class="bi bi-shield me-1"></i>—</span>
                 {% endif %}

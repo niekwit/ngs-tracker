@@ -8,7 +8,10 @@ import yaml
 from datetime import datetime
 from pathlib import Path
 
-SETTINGS_DIR = Path.home() / ".ngs-tracker"
+# NGS_SETTINGS_DIR gives demo mode its own settings, logs and caches
+SETTINGS_DIR = Path(
+    os.environ.get("NGS_SETTINGS_DIR") or Path.home() / ".ngs-tracker"
+).expanduser()
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
 WORKFLOWS_FILE = SETTINGS_DIR / "workflows.yaml"
 LOG_FILE = SETTINGS_DIR / "changes.log"
@@ -136,7 +139,11 @@ def db_log(action: str, model: str, record_id: int, detail: str) -> None:
 
 
 def load_settings() -> dict:
-    if not SETTINGS_FILE.exists() and _LEGACY_SETTINGS.exists():
+    if (
+        not os.environ.get("NGS_SETTINGS_DIR")
+        and not SETTINGS_FILE.exists()
+        and _LEGACY_SETTINGS.exists()
+    ):
         SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_LEGACY_SETTINGS, SETTINGS_FILE)
         _LEGACY_SETTINGS.unlink(missing_ok=True)
@@ -584,6 +591,10 @@ def set_snapshot_keep(n: int) -> None:
 
 
 def get_rclone_remote() -> str:
+    # The remote mirrors the configured directory. Syncing another one to it
+    # (e.g. the demo snapshots) would delete the real backups there.
+    if os.environ.get("NGS_SNAPSHOT_DIR"):
+        return ""
     return load_settings().get("rclone_remote", "")
 
 

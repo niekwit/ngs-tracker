@@ -176,12 +176,14 @@ Every snapshot is verified immediately after it is written:
 1. A **SHA-256 checksum** of the `.db.gz` file is computed and stored alongside it as a `.sha256` sidecar file.
 2. The snapshot is decompressed into a temporary file and SQLite's `PRAGMA integrity_check` is run to confirm the database is not corrupt.
 
+A snapshot that fails this check is kept, but marked as failed. NGS Tracker shows an error (or posts a failure message to Slack for a scheduled snapshot) that says whether the live database is damaged too. Failed snapshots do not count towards **Keep**, so they never replace an intact one, and only the newest of them is kept.
+
 The **Restore Snapshot** table shows an **Integrity** badge for each snapshot:
 
 | Badge | Meaning |
 |---|---|
-| **OK** (green) | SHA-256 verified — file matches the checksum stored at write time |
-| **Failed** (red) | SHA-256 mismatch — the file was modified or corrupted after writing |
+| **OK** (green) | Passed the integrity check, and the file still matches its checksum |
+| **Failed** (red) | Failed the integrity check when it was written, or the file was modified or corrupted since |
 | **—** (grey) | No checksum stored (snapshot predates integrity checks) |
 
 If any snapshot shows **Failed**, a red warning banner appears at the top of the Restore Snapshot section. Take a fresh snapshot and do not rely on the failed file for recovery.
@@ -191,14 +193,14 @@ If any snapshot shows **Failed**, a red warning banner appears at the top of the
 The **Restore Snapshot** table in Settings lists all available snapshots, newest first. Each row shows the timestamp, integrity status, and whether an uploads snapshot is included. Click **Restore** to:
 
 1. Automatically take a safety snapshot of the current state first (so you can undo the restore)
-2. Decompress the DB snapshot and write it into the live database — no restart required
+2. Decompress the DB snapshot and write it into the live database. Snapshots made by an older version are upgraded at the same time, so no restart is required.
 3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract the snapshot's uploads archive over it, if there is one; files added since then are not removed.
 
 ```{warning}
 Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
 
-If the current uploads cannot be saved in the safety snapshot, or the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database is damaged but can still be read, the restore goes ahead with a warning. If it cannot be read at all, restoring from Settings fails. In that case, stop NGS Tracker, move the damaged database file aside, and decompress a snapshot in its place: `gunzip -c ngs_tracker_YYYYMMDD_HHMMSS.db.gz > ngs_tracker.db`. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
+If the snapshot you chose is corrupt, if the current uploads cannot be saved in the safety snapshot, or if the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database is damaged but can still be read, the restore goes ahead with a warning. If it cannot be read at all, restoring from Settings fails. In that case, stop NGS Tracker, move the damaged database file aside, and decompress a snapshot in its place: `gunzip -c ngs_tracker_YYYYMMDD_HHMMSS.db.gz > ngs_tracker.db`. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
 
 The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 

@@ -5,7 +5,8 @@
 # Usage:
 #   ./run.sh           — normal mode, uses ~/.ngs-tracker/settings.json
 #   ./run.sh demo      — demo mode: regenerates demo.db and starts with that
-#                        database; the real settings.json is left untouched
+#                        database; settings and logs go to ~/.ngs-tracker-demo,
+#                        ~/.ngs-tracker is left untouched
 #
 # Environment variables (all optional):
 #   NGS_PORT    — port to listen on  (default: 5000)
@@ -18,6 +19,7 @@ if [ "${1:-}" = "demo" ]; then
     DEMO_DB="$SCRIPT_DIR/demo.db"
     DEMO_STORAGE="/tmp/ngs-tracker-demo-files"
     mkdir -p "$DEMO_STORAGE"
+    export NGS_SETTINGS_DIR="$HOME/.ngs-tracker-demo"
     echo "Demo mode: regenerating demo database..."
     conda run -n ngs-tracker python "$SCRIPT_DIR/create_demo_db.py" --out "$DEMO_DB"
     export NGS_DB_PATH="$DEMO_DB"

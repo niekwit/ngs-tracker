@@ -494,6 +494,8 @@ def test_api(tmp: Path) -> None:
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="ngs-tracker-samples-test-"))
     sys.path.insert(0, str(REPO))
+    # Before config.py is imported, which reads it at import time
+    os.environ["NGS_SETTINGS_DIR"] = str(tmp / "settings")
 
     test_parser(tmp)
     test_api(tmp)

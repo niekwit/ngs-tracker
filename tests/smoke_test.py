@@ -35,6 +35,7 @@ def main() -> int:
     # Set env vars before importing app — config.py reads them at import time
     os.environ["NGS_DB_PATH"] = str(demo_db)
     os.environ["NGS_STORAGE_PATH"] = str(demo_files)
+    os.environ["NGS_SETTINGS_DIR"] = tempfile.mkdtemp(prefix="ngs-tracker-ci-")
 
     # Run create_demo_db.py as a subprocess so its SQLAlchemy state
     # doesn't collide with the one we're about to import

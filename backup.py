@@ -55,6 +55,15 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+_INTEGRITY_FAILED = "integrity_check failed"
+
+
+def _failed_integrity_check(gz_path: Path) -> bool:
+    """True if this snapshot failed SQLite's integrity_check when written."""
+    sidecar = _sidecar(gz_path)
+    return sidecar.exists() and _INTEGRITY_FAILED in sidecar.read_text()
+
+
 def _uploads_failed_marker(gz_path: Path) -> Path:
     return Path(str(gz_path) + ".uploads_failed")
 
@@ -173,8 +182,10 @@ def _matches_latest_snapshot(new_db: Path, db_dir: Path, storage_path: str) -> b
 def _verify_and_store(gz_path: Path) -> bool:
     """Write a .sha256 sidecar and verify the snapshot via SQLite integrity_check.
 
-    Returns True if the integrity check passes. Called once, immediately after
-    the snapshot is written.
+    Returns True if the integrity check passes. A failure is recorded in the
+    sidecar, which then never equals the checksum: the snapshot is listed as
+    failed and is not trusted. Called once, immediately after the snapshot is
+    written.
     """
     digest = _sha256(gz_path)
     _sidecar(gz_path).write_text(digest + "\n")
@@ -182,6 +193,7 @@ def _verify_and_store(gz_path: Path) -> bool:
     ok = _snapshot_intact(gz_path)
     if not ok:
         _log.error("Snapshot %s failed SQLite integrity_check", gz_path.name)
+        _sidecar(gz_path).write_text(f"{digest}\n{_INTEGRITY_FAILED}\n")
     return ok
 
 
@@ -213,10 +225,13 @@ def run_snapshot(
     On Linux with rsync: incremental hardlink snapshot per timestamp.
     Otherwise: a tar.gz archive, of which only the newest is kept.
     protect_ts: timestamp of a snapshot that must survive pruning.
-    force: write a snapshot even if the database is unchanged.
+    force: write a snapshot even if the database is unchanged, and accept one
+    that fails the integrity check.
     Returns (db_snapshot_path, rclone_error) where db_snapshot_path is None
     when the snapshot was skipped, and rclone_error is None when rclone is not
     configured or succeeded, or an error string on failure.
+    Raises RuntimeError if the snapshot fails the integrity check. It is still
+    saved, marked as failed, but never at the cost of an intact snapshot.
     """
     backup_dir = get_snapshot_backup_dir()
     if not backup_dir:
@@ -264,7 +279,7 @@ def run_snapshot(
         shutil.copyfileobj(f_in, f_out)
     tmp_db.unlink()
 
-    _verify_and_store(snapshot_gz)
+    intact = _verify_and_store(snapshot_gz)
 
     # Uploads backup — failures are non-fatal so the DB snapshot is always recorded
     if copy_uploads:
@@ -291,6 +306,16 @@ def run_snapshot(
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     set_last_snapshot_time(now)
+    if not intact and not force:
+        cause = (
+            "The live database is fine, so check the backup disk"
+            if _integrity_ok(Path(db_path))
+            else "The live database is damaged too, so restore an earlier snapshot"
+        )
+        raise RuntimeError(
+            f"{snapshot_gz.name} failed the SQLite integrity check and may not be "
+            f"restorable. {cause}."
+        )
     return str(snapshot_gz), rclone_error
 
 
@@ -348,36 +373,42 @@ def _rclone_sync(local_dir: Path, remote: str) -> None:
     )
 
 
+def _expired(names: list[str], failed: list[str], protect_ts: str | None) -> list[str]:
+    """Timestamps beyond the keep limit, given all of them.
+
+    Snapshots that failed the integrity check don't count towards the limit, so
+    they never replace an intact one. Only the newest of them is kept.
+    """
+    intact = sorted((ts for ts in names if ts not in failed), reverse=True)
+    damaged = sorted((ts for ts in names if ts in failed), reverse=True)
+    old = intact[get_snapshot_keep() :] + damaged[1:]
+    return [ts for ts in old if ts != protect_ts]
+
+
 def _prune_snapshots(dest_root: Path, protect_ts: str | None = None) -> None:
-    _prune_db_snapshots(dest_root / "db", protect_ts)
+    db_dir = dest_root / "db"
+    snapshots = {
+        p.name[len("ngs_tracker_") : -len(".db.gz")]: p
+        for p in db_dir.glob("ngs_tracker_*.db.gz")
+    }
+    failed = [ts for ts, p in snapshots.items() if _failed_integrity_check(p)]
+    for ts in _expired(list(snapshots), failed, protect_ts):
+        old = snapshots[ts]
+        old.unlink(missing_ok=True)
+        _sidecar(old).unlink(missing_ok=True)
+        _uploads_failed_marker(old).unlink(missing_ok=True)
+
     uploads_dir = dest_root / "uploads"
     if _RSYNC_AVAILABLE:
         if uploads_dir.exists():
-            _prune_upload_snapshots(uploads_dir, protect_ts)
+            names = [d.name for d in uploads_dir.iterdir() if d.is_dir()]
+            for ts in _expired(names, failed, protect_ts):
+                shutil.rmtree(str(uploads_dir / ts), ignore_errors=True)
         return
     # Full archives, not hardlinks: keep only the newest to limit disk use
     for old in sorted(dest_root.glob("uploads_*.tar.gz"), reverse=True)[1:]:
         if not protect_ts or old != _uploads_archive(dest_root, protect_ts):
             old.unlink(missing_ok=True)
-
-
-def _prune_db_snapshots(db_dir: Path, protect_ts: str | None = None) -> None:
-    keep = get_snapshot_keep()
-    for old in sorted(db_dir.glob("ngs_tracker_*.db.gz"), reverse=True)[keep:]:
-        if protect_ts and old.name == f"ngs_tracker_{protect_ts}.db.gz":
-            continue
-        old.unlink(missing_ok=True)
-        _sidecar(old).unlink(missing_ok=True)
-        _uploads_failed_marker(old).unlink(missing_ok=True)
-
-
-def _prune_upload_snapshots(uploads_dir: Path, protect_ts: str | None = None) -> None:
-    keep = get_snapshot_keep()
-    snaps = sorted([d for d in uploads_dir.iterdir() if d.is_dir()], reverse=True)
-    for old in snaps[keep:]:
-        if old.name == protect_ts:
-            continue
-        shutil.rmtree(str(old), ignore_errors=True)
 
 
 def _meta_path(backup_dir: str) -> Path:
@@ -523,9 +554,15 @@ def restore_snapshot(ts: str, engine) -> bool:
 def restore_with_safety_copy(ts: str, engine) -> list[str]:
     """
     Snapshot the current state, then restore snapshot ts.
-    Raises before changing anything if the current state could not be saved.
+    Raises before changing anything if the snapshot is corrupt, or if the
+    current state could not be saved.
     Returns warnings to show to the user.
     """
+    backup_dir = get_snapshot_backup_dir()
+    target = Path(backup_dir) / "db" / f"ngs_tracker_{ts}.db.gz"
+    if backup_dir and target.exists() and not _snapshot_intact(target):
+        raise RuntimeError("this snapshot is corrupt, so nothing was changed.")
+
     # Forced, because files added directly to the storage directory are not in
     # the database but would be deleted by the restore.
     safety, _ = run_snapshot(protect_ts=ts, force=True)

@@ -43,7 +43,7 @@ Run NGS Tracker with a pre-seeded demo database to explore the interface without
 ./run.sh demo
 ```
 
-This regenerates `demo.db` in the repository directory on every invocation (using realistic fictional data: research groups, researchers, projects, and workflow runs), then starts the server pointing at that database. Your `~/.ngs-tracker/settings.json` is not modified.
+This regenerates `demo.db` in the repository directory on every invocation (using realistic fictional data: research groups, researchers, projects, and workflow runs), then starts the server pointing at that database. Demo mode keeps its own settings, API key, change log and caches in `~/.ngs-tracker-demo/`, so your real settings in `~/.ngs-tracker/` are not read or modified. Demo snapshots are never synced to an rclone remote.
 
 The demo database includes all workflow systems (Snakemake, Nextflow, CWL, Other), all run statuses, sample sheets, config files, backup records, tags, and Markdown notes — useful for screenshots and documentation.
 
@@ -53,6 +53,7 @@ The demo database includes all workflow systems (Snakemake, Nextflow, CWL, Other
 |---|---|---|
 | `NGS_PORT` | `5000` | Port to listen on |
 | `NGS_HOST` | `127.0.0.1` | Bind address — use `0.0.0.0` to expose on the local network |
+| `NGS_SETTINGS_DIR` | `~/.ngs-tracker` | Directory for settings, the change log and caches. The Snakemake client always reads its API key from `~/.ngs-tracker`. |
 
 ```bash
 NGS_PORT=8080 ./run.sh
