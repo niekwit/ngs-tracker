@@ -63,6 +63,9 @@ from models import (
     ScriptOutputFile,
     WorkflowRun,
     db,
+    project_is_active,
+    researcher_is_active,
+    run_is_active,
 )
 
 
@@ -75,7 +78,7 @@ def register(app):
             .all()
         )
         recent_runs = (
-            WorkflowRun.query.filter_by(trashed=False)
+            WorkflowRun.query.filter(run_is_active())
             .order_by(WorkflowRun.run_date.desc())
             .limit(8)
             .all()
@@ -89,7 +92,7 @@ def register(app):
         file_type_counts = {k: v for k, v in file_type_counts.items() if v > 0}
 
         # Status breakdown + backup coverage
-        all_runs = WorkflowRun.query.filter_by(trashed=False).all()
+        all_runs = WorkflowRun.query.filter(run_is_active()).all()
         status_counts = defaultdict(int)
         for r in all_runs:
             status_counts[r.status] += 1
@@ -143,9 +146,9 @@ def register(app):
 
         stats = {
             "groups": ResearchGroup.query.filter_by(trashed=False).count(),
-            "researchers": Researcher.query.filter_by(trashed=False).count(),
-            "projects": Project.query.filter_by(trashed=False).count(),
-            "runs": WorkflowRun.query.filter_by(trashed=False).count(),
+            "researchers": Researcher.query.filter(researcher_is_active()).count(),
+            "projects": Project.query.filter(project_is_active()).count(),
+            "runs": WorkflowRun.query.filter(run_is_active()).count(),
             "files": AttachedFile.query.count()
             + ProjectScript.query.count()
             + ScriptOutputFile.query.count(),

@@ -237,10 +237,10 @@ def _start_backup_reminder_scheduler(app: Flask) -> None:
                     if get_last_backup_alert_sent() == today:
                         continue
 
-                    from models import Project, Researcher, WorkflowRun
+                    from models import WorkflowRun, run_is_active
 
                     cutoff = datetime.utcnow() - timedelta(days=reminder_days)
-                    all_runs = WorkflowRun.query.filter_by(trashed=False).all()
+                    all_runs = WorkflowRun.query.filter(run_is_active()).all()
                     overdue = sorted(
                         [
                             r

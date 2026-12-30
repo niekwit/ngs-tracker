@@ -47,6 +47,8 @@ from models import (
     RUN_STATUSES,
     WorkflowRun,
     db,
+    project_is_active,
+    run_is_active,
 )
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -142,7 +144,7 @@ def register(app):
     def api_runs_list():
         from datetime import timedelta
 
-        q = WorkflowRun.query.filter_by(trashed=False)
+        q = WorkflowRun.query.filter(run_is_active())
         if status := request.args.get("status"):
             q = q.filter_by(status=status)
         if pid := request.args.get("project_id", type=int):
@@ -182,7 +184,9 @@ def register(app):
         # Resolve project — accept project_id (int) or project name (str)
         project_id = data.get("project_id")
         if not project_id and data.get("project"):
-            p = Project.query.filter_by(name=data["project"], trashed=False).first()
+            p = Project.query.filter(
+                Project.name == data["project"], project_is_active()
+            ).first()
             if not p:
                 return jsonify({"error": f"Project '{data['project']}' not found"}), 404
             project_id = p.id
@@ -191,6 +195,11 @@ def register(app):
 
         if not db.session.get(Project, project_id):
             return jsonify({"error": f"Project {project_id} not found"}), 404
+        # A run added to it would not show up anywhere
+        if not Project.query.filter(
+            Project.id == project_id, project_is_active()
+        ).first():
+            return jsonify({"error": f"Project {project_id} is in the trash"}), 404
 
         # Validate status
         status = data.get("status", "completed")

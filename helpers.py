@@ -8,7 +8,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from config import SETTINGS_DIR, db_log
+from config import SETTINGS_DIR, db_log, resolve_stored_path
 from models import AttachedFile, ProjectScript, RunSample, Sample, ScriptOutputFile, WorkflowRun, db
 
 _JOURNAL_CACHE = SETTINGS_DIR / "journal_cache.json"
@@ -51,21 +51,35 @@ def get_journal_name(doi_url: str) -> str | None:
 
 def _delete_file(path: str) -> None:
     try:
-        Path(path).unlink(missing_ok=True)
+        # The file may have been stored by a machine with another mount point
+        resolve_stored_path(path).unlink(missing_ok=True)
     except Exception:
         pass
 
 
-def _delete_run_files(run: WorkflowRun) -> None:
-    for f in run.attached_files:
-        _delete_file(f.stored_path)
+def _run_files(run: WorkflowRun) -> list[str]:
+    """Stored paths of all files that belong to a run."""
+    paths = [f.stored_path for f in run.attached_files]
+    if run.sample_sheet:
+        paths.append(run.sample_sheet.stored_path)
+    return paths
 
 
-def _delete_group_files(group) -> None:
-    for r in group.researchers:
-        for p in r.projects:
-            for run in p.workflow_runs:
-                _delete_run_files(run)
+def _script_files(script: ProjectScript) -> list[str]:
+    """Stored paths of a script, its older versions and its output files."""
+    return [
+        script.stored_path,
+        *(v.stored_path for v in script.versions),
+        *(o.stored_path for o in script.output_files),
+    ]
+
+
+def _project_files(project) -> list[str]:
+    """Stored paths of all files that belong to a project."""
+    return [
+        *(p for run in project.workflow_runs for p in _run_files(run)),
+        *(p for script in project.scripts for p in _script_files(script)),
+    ]
 
 
 def _parse_csv(path: Path) -> str | None:

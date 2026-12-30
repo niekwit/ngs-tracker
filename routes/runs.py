@@ -38,6 +38,8 @@ from models import (
     Researcher,
     WorkflowRun,
     db,
+    run_is_active,
+    script_is_active,
 )
 
 
@@ -165,7 +167,7 @@ def register(app):
         except ValueError:
             date_to_str = ""
 
-        all_runs = WorkflowRun.query.filter_by(trashed=False).all()
+        all_runs = WorkflowRun.query.filter(run_is_active()).all()
         all_tags = sorted({tag for r in all_runs for tag in r.tag_list})
         all_workflows = sorted({r.workflow_name for r in all_runs})
 
@@ -243,7 +245,7 @@ def register(app):
         runs_page = runs[(page - 1) * PER_PAGE : page * PER_PAGE]
 
         scripts = (
-            ProjectScript.query.filter_by(trashed=False)
+            ProjectScript.query.filter(script_is_active())
             .order_by(ProjectScript.uploaded_at.desc())
             .all()
         )
@@ -299,7 +301,7 @@ def register(app):
         compare_runs = (
             WorkflowRun.query.filter(
                 WorkflowRun.id != id,
-                WorkflowRun.trashed == False,
+                run_is_active(),
                 WorkflowRun.id.in_(config_run_ids),
             )
             .order_by(WorkflowRun.workflow_name, WorkflowRun.run_date.desc())

@@ -6,7 +6,15 @@ from flask import render_template
 from sqlalchemy import func
 
 from helpers import get_journal_name
-from models import Project, Researcher, ResearchGroup, WorkflowRun, db
+from models import (
+    Project,
+    Researcher,
+    ResearchGroup,
+    WorkflowRun,
+    db,
+    project_is_active,
+    run_is_active,
+)
 
 
 def register(app):
@@ -19,7 +27,7 @@ def register(app):
                 func.count(WorkflowRun.id).label("run_count"),
             )
             .filter(
-                WorkflowRun.trashed == False,
+                run_is_active(),
                 WorkflowRun.runtime_seconds.isnot(None),
             )
             .group_by(WorkflowRun.workflow_name)
@@ -42,7 +50,7 @@ def register(app):
                 WorkflowRun.workflow_name,
                 func.count(WorkflowRun.id).label("total"),
             )
-            .filter(WorkflowRun.trashed == False)
+            .filter(run_is_active())
             .group_by(WorkflowRun.workflow_name)
             .order_by(func.count(WorkflowRun.id).desc())
             .all()
@@ -59,7 +67,7 @@ def register(app):
             month = ((month_num - 1) % 12) + 1
             months.append(f"{year:04d}-{month:02d}")
         timeline_counts = defaultdict(int)
-        for run in WorkflowRun.query.filter_by(trashed=False).all():
+        for run in WorkflowRun.query.filter(run_is_active()).all():
             key = run.run_date.strftime("%Y-%m")
             if key in months:
                 timeline_counts[key] += 1
@@ -107,7 +115,7 @@ def register(app):
         ]
 
         doi_projects = Project.query.filter(
-            Project.trashed == False,
+            project_is_active(),
             Project.published == True,
             Project.publication_url.isnot(None),
             Project.publication_url != "",
@@ -123,7 +131,7 @@ def register(app):
 
         trend_rows = (
             WorkflowRun.query.filter(
-                WorkflowRun.trashed == False,
+                run_is_active(),
                 WorkflowRun.runtime_seconds.isnot(None),
             )
             .order_by(WorkflowRun.workflow_name, WorkflowRun.run_date)
