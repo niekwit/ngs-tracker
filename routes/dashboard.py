@@ -314,11 +314,22 @@ def register(app):
 
                 try:
                     path, rclone_err = run_snapshot()
-                    db_log("CREATE", "Snapshot", 0, f"Manual snapshot: {path}")
-                    flash(f"Snapshot saved to {path}.", "success")
+                    if path:
+                        db_log("CREATE", "Snapshot", 0, f"Manual snapshot: {path}")
+                        flash(f"Snapshot saved to {path}.", "success")
+                    else:
+                        flash(
+                            "Database unchanged since the last snapshot, so no new snapshot was made.",
+                            "info",
+                        )
                     if rclone_err:
                         flash(f"rclone sync failed: {rclone_err}", "warning")
-                    send_snapshot_notification(True, path, rclone_error=rclone_err)
+                    if path or rclone_err:
+                        send_snapshot_notification(
+                            True,
+                            path or "Database unchanged, snapshot skipped",
+                            rclone_error=rclone_err,
+                        )
                 except Exception as e:
                     flash(f"Snapshot failed: {e}", "danger")
                     send_snapshot_notification(False, str(e))
@@ -377,16 +388,23 @@ def register(app):
                     flash("No snapshot selected.", "danger")
                     return redirect(url_for("setup"))
                 try:
-                    run_snapshot()  # safety copy before overwriting; rclone result ignored here
+                    # Safety copy before overwriting; rclone result ignored here.
+                    # protect_ts stops pruning from deleting the restore target.
+                    safety_path, _ = run_snapshot(protect_ts=ts)
+                    safety_note = (
+                        "A safety snapshot of the previous state was saved first."
+                        if safety_path
+                        else "The previous state was already saved in the latest snapshot."
+                    )
                     restore_snapshot(ts, db.engine)
                     db_log(
                         "UPDATE",
                         "Snapshot",
                         0,
-                        f"Restored to snapshot {ts} (safety copy saved first)",
+                        f"Restored to snapshot {ts}. {safety_note}",
                     )
                     flash(
-                        f"Restored to snapshot {ts}. A safety snapshot of the previous state was saved first.",
+                        f"Restored to snapshot {ts}. {safety_note}",
                         "success",
                     )
                 except Exception as e:

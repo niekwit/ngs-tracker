@@ -1,0 +1,150 @@
+"""
+Tests for snapshot skipping and pruning (backup.py).
+Run directly: python tests/snapshot_test.py
+
+Uses temporary directories and stubbed settings — never touches
+ngs_tracker.db or ~/.ngs-tracker/settings.json.
+"""
+
+import sqlite3
+import sys
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).parent.parent
+sys.path.insert(0, str(REPO))
+
+import backup  # noqa: E402
+
+failed = []
+
+
+def check(label: str, condition: bool) -> None:
+    print(f"  {'OK  ' if condition else 'FAIL'}  {label}")
+    if not condition:
+        failed.append(label)
+
+
+class FakeClock:
+    """Advances one minute per call, so each snapshot gets its own timestamp."""
+
+    current = datetime(2026, 1, 1)
+
+    @classmethod
+    def now(cls):
+        cls.current += timedelta(minutes=1)
+        return cls.current
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="ngs-tracker-snapshot-test-"))
+    live, storage, dest = tmp / "live.db", tmp / "uploads", tmp / "backup"
+    storage.mkdir()
+    (storage / "a.txt").write_text("a")
+
+    def execute(sql: str) -> None:
+        conn = sqlite3.connect(live)
+        with conn:
+            conn.execute(sql)
+        conn.close()
+
+    def rows() -> list:
+        conn = sqlite3.connect(live)
+        result = [r[0] for r in conn.execute("SELECT v FROM t ORDER BY v")]
+        conn.close()
+        return result
+
+    def snaps() -> list:
+        return sorted((dest / "db").glob("ngs_tracker_*.db.gz"))
+
+    def ts_of(path) -> str:
+        return Path(path).name[len("ngs_tracker_") : -len(".db.gz")]
+
+    execute("CREATE TABLE t (v INTEGER)")
+    execute("INSERT INTO t VALUES (1)")
+
+    last_time = mock.Mock()
+    sync = mock.Mock()
+    with mock.patch.multiple(
+        backup,
+        datetime=FakeClock,
+        get_snapshot_backup_dir=lambda: str(dest),
+        get_snapshot_keep=lambda: 3,
+        get_rclone_remote=lambda: "remote:x",
+        load_settings=lambda: {"db_path": str(live), "storage_path": str(storage)},
+        set_last_snapshot_time=last_time,
+        _rclone_sync=sync,
+    ):
+        print("\nSkipping unchanged databases...\n")
+        first, _ = backup.run_snapshot()
+        check("first snapshot is written", first and Path(first).exists())
+
+        last_time.reset_mock()
+        sync.reset_mock()
+        path, err = backup.run_snapshot()
+        check("unchanged database is skipped", path is None and err is None)
+        check("no extra snapshot on disk", len(snaps()) == 1)
+        check("last-checked time still updated", last_time.call_count == 1)
+        check("rclone sync still runs", sync.call_count == 1)
+        check(
+            "no temporary files left behind",
+            {p.name for p in (dest / "db").iterdir()}
+            == {Path(first).name, Path(first).name + ".sha256"},
+        )
+
+        sync.side_effect = RuntimeError("offline")
+        check("sync error returned on skip", backup.run_snapshot() == (None, "offline"))
+        sync.side_effect = None
+
+        execute("UPDATE t SET v = 2")
+        check("changed row gives a new snapshot", backup.run_snapshot()[0])
+        execute("CREATE TABLE u (w TEXT)")
+        latest, _ = backup.run_snapshot()
+        check("schema change gives a new snapshot", latest)
+
+        print("\nUnreliable newest snapshot...\n")
+        Path(latest).write_bytes(b"corrupt")
+        latest, _ = backup.run_snapshot()
+        check("corrupt newest snapshot is not trusted", latest)
+
+        execute("INSERT INTO t VALUES (3)")
+        uploads_fn = "_rsync_uploads" if backup._RSYNC_AVAILABLE else "tarfile.open"
+        with mock.patch(f"backup.{uploads_fn}", side_effect=RuntimeError("disk")):
+            backup.run_snapshot()
+        check("failed uploads copy is retried", backup.run_snapshot()[0])
+        check("then skipped once it succeeds", backup.run_snapshot()[0] is None)
+
+        print("\nPruning and restore...\n")
+        check("pruned to the keep limit", len(snaps()) == 3)
+        for v in (4, 5, 6):
+            execute(f"INSERT INTO t VALUES ({v})")
+            backup.run_snapshot()
+        oldest = ts_of(snaps()[0])
+        execute("INSERT INTO t VALUES (7)")
+        safety, _ = backup.run_snapshot(protect_ts=oldest)
+        check("restore target survives pruning", ts_of(snaps()[0]) == oldest)
+        if backup._RSYNC_AVAILABLE:
+            check("its uploads survive too", (dest / "uploads" / oldest).is_dir())
+        backup.restore_snapshot(oldest, mock.Mock())
+        check("oldest snapshot is restored", rows() == [2, 3, 4])
+        backup.restore_snapshot(ts_of(safety), mock.Mock())
+        check("safety snapshot undoes the restore", rows() == [2, 3, 4, 5, 6, 7])
+
+        execute("INSERT INTO t VALUES (8)")
+        backup.run_snapshot()
+        check("next snapshot prunes back to the limit", len(snaps()) == 3)
+
+    print()
+    if failed:
+        print(f"FAILED: {len(failed)} check(s):")
+        for label in failed:
+            print(f"  {label}")
+        return 1
+    print("All snapshot checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,7 +18,7 @@ NGS Tracker posts notifications to Slack via a **Bot Token** (`xoxb-…`).
 | Snapshot succeeded | `#snapshots` |
 | Snapshot failed    | `#snapshots` |
 
-Notifications fire on both manual ("Snapshot Now" button) and scheduled snapshots.
+Notifications fire on both manual ("Snapshot Now" button) and scheduled snapshots. Nothing is sent when a snapshot is skipped because the database is unchanged, unless the rclone sync failed.
 
 ### Settings
 

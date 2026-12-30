@@ -39,6 +39,55 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _uploads_failed_marker(gz_path: Path) -> Path:
+    return Path(str(gz_path) + ".uploads_failed")
+
+
+def _db_content_hash(db_path: Path) -> str:
+    """Hash the logical content (schema + rows) of a SQLite database.
+
+    The .sha256 sidecars cannot be used to detect changes: they cover the .gz
+    file, whose header embeds a timestamp and filename.
+    """
+    h = hashlib.sha256()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for statement in conn.iterdump():
+            h.update(statement.encode("utf-8", "surrogatepass"))
+            h.update(b"\n")
+    finally:
+        conn.close()
+    return h.hexdigest()
+
+
+def _matches_latest_snapshot(new_db: Path, db_dir: Path) -> bool:
+    """True if new_db has the same content as the newest, intact snapshot.
+
+    Any doubt about the newest snapshot (corrupt, unreadable, or its uploads
+    copy failed) returns False, so that a fresh snapshot is written.
+    """
+    existing = sorted(db_dir.glob("ngs_tracker_*.db.gz"), reverse=True)
+    if not existing:
+        return False
+    latest = existing[0]
+    if _uploads_failed_marker(latest).exists():
+        return False
+
+    tmp = db_dir / f"_compare_{latest.name}.tmp.db"
+    try:
+        sidecar = _sidecar(latest)
+        if sidecar.exists() and sidecar.read_text().strip() != _sha256(latest):
+            return False
+        with gzip.open(latest, "rb") as f_in, open(tmp, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        return _db_content_hash(tmp) == _db_content_hash(new_db)
+    except Exception as exc:
+        _log.warning("Could not compare with snapshot %s: %s", latest.name, exc)
+        return False
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _verify_and_store(gz_path: Path) -> bool:
     """Write a .sha256 sidecar and verify the snapshot via SQLite integrity_check.
 
@@ -67,13 +116,17 @@ def _verify_and_store(gz_path: Path) -> bool:
     return ok
 
 
-def run_snapshot() -> tuple[str, str | None]:
+def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]:
     """
     Write a timestamped DB snapshot and back up the uploads directory.
+    Skipped when the database is unchanged since the newest snapshot. Every
+    upload is recorded in the database, so this covers uploads as well.
     On Linux with rsync: incremental hardlink snapshot per timestamp.
     Otherwise: single overwritten tar.gz archive.
-    Returns (db_snapshot_path, rclone_error) where rclone_error is None
-    when rclone is not configured or succeeded, or an error string on failure.
+    protect_ts: timestamp of a snapshot that must survive pruning.
+    Returns (db_snapshot_path, rclone_error) where db_snapshot_path is None
+    when the snapshot was skipped, and rclone_error is None when rclone is not
+    configured or succeeded, or an error string on failure.
     """
     backup_dir = get_snapshot_backup_dir()
     if not backup_dir:
@@ -97,6 +150,14 @@ def run_snapshot() -> tuple[str, str | None]:
     src.close()
     dst.close()
 
+    if _matches_latest_snapshot(tmp_db, db_dir):
+        tmp_db.unlink()
+        _log.info("Database unchanged since the last snapshot; skipping.")
+        # Still sync, so an earlier failed sync is retried
+        rclone_error = _sync_to_remote(dest_root)
+        set_last_snapshot_time(datetime.now().strftime("%Y-%m-%d %H:%M"))
+        return None, rclone_error
+
     snapshot_gz = db_dir / f"ngs_tracker_{ts}.db.gz"
     with (
         open(tmp_db, "rb") as f_in,
@@ -118,24 +179,16 @@ def run_snapshot() -> tuple[str, str | None]:
                     tar.add(storage_path, arcname="uploads")
         except Exception as exc:
             _log.warning("Uploads backup failed (DB snapshot still saved): %s", exc)
+            # Ensures the next run retries, even if the database is unchanged
+            _uploads_failed_marker(snapshot_gz).touch()
 
-    _prune_db_snapshots(db_dir)
+    _prune_db_snapshots(db_dir, protect_ts)
     if _RSYNC_AVAILABLE:
         uploads_dir = dest_root / "uploads"
         if uploads_dir.exists():
-            _prune_upload_snapshots(uploads_dir)
+            _prune_upload_snapshots(uploads_dir, protect_ts)
 
-    # rclone sync — mirror the whole backup dir to the configured remote
-    rclone_error: str | None = None
-    remote = get_rclone_remote()
-    if remote:
-        try:
-            _rclone_sync(dest_root, remote)
-        except Exception as exc:
-            rclone_error = str(exc)
-            _log.warning(
-                "rclone sync to %s failed (local snapshot still saved): %s", remote, exc
-            )
+    rclone_error = _sync_to_remote(dest_root)
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     set_last_snapshot_time(now)
@@ -160,6 +213,24 @@ def _rsync_uploads(storage_path: str, dest_root: Path, ts: str) -> None:
     subprocess.run(cmd, check=True)
 
 
+def _sync_to_remote(dest_root: Path) -> str | None:
+    """Mirror the backup dir to the configured remote, if any.
+
+    Failures are non-fatal: returns the error string, or None.
+    """
+    remote = get_rclone_remote()
+    if not remote:
+        return None
+    try:
+        _rclone_sync(dest_root, remote)
+    except Exception as exc:
+        _log.warning(
+            "rclone sync to %s failed (local snapshots unaffected): %s", remote, exc
+        )
+        return str(exc)
+    return None
+
+
 def _rclone_sync(local_dir: Path, remote: str) -> None:
     """Mirror the entire local backup directory to an rclone remote path."""
     if not _RCLONE_AVAILABLE:
@@ -178,17 +249,22 @@ def _rclone_sync(local_dir: Path, remote: str) -> None:
     )
 
 
-def _prune_db_snapshots(db_dir: Path) -> None:
+def _prune_db_snapshots(db_dir: Path, protect_ts: str | None = None) -> None:
     keep = get_snapshot_keep()
     for old in sorted(db_dir.glob("ngs_tracker_*.db.gz"), reverse=True)[keep:]:
+        if protect_ts and old.name == f"ngs_tracker_{protect_ts}.db.gz":
+            continue
         old.unlink(missing_ok=True)
         _sidecar(old).unlink(missing_ok=True)
+        _uploads_failed_marker(old).unlink(missing_ok=True)
 
 
-def _prune_upload_snapshots(uploads_dir: Path) -> None:
+def _prune_upload_snapshots(uploads_dir: Path, protect_ts: str | None = None) -> None:
     keep = get_snapshot_keep()
     snaps = sorted([d for d in uploads_dir.iterdir() if d.is_dir()], reverse=True)
     for old in snaps[keep:]:
+        if old.name == protect_ts:
+            continue
         shutil.rmtree(str(old), ignore_errors=True)
 
 
