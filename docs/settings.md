@@ -31,7 +31,7 @@ If only one user exists they are selected automatically. Users are stored in `se
 
 NGS Tracker generates an API key on first use and stores it in `settings.json`. The key authenticates requests to the [REST API](api.md).
 
-The **Settings** page shows the current key in a read-only field with a copy-to-clipboard button. It is hidden when you connect from another computer and no password is set (see [Access from other computers](#access-from-other-computers)).
+The **Settings** page shows the current key in a read-only field with a copy-to-clipboard button. It is hidden when you connect from another computer and no password is set (see [Access from other computers](installation.md#access-from-other-computers)).
 
 ### Rotating the key
 

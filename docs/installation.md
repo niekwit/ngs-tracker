@@ -58,7 +58,6 @@ The demo database includes all workflow systems (Snakemake, Nextflow, CWL, Other
 NGS_PORT=8080 ./run.sh
 ```
 
-(access-from-other-computers)=
 ## Access from other computers
 
 By default NGS Tracker only accepts connections from the computer it runs on. With `NGS_HOST=0.0.0.0` other computers can connect too. NGS Tracker has no user accounts, so without a password anyone on the network can view, change and delete everything. Set a password with `NGS_PASSWORD`:
