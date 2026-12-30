@@ -48,6 +48,7 @@ def main() -> int:
     sys.path.insert(0, str(REPO))
     import security
     from app import app
+    from models import ResearchGroup
 
     client = app.test_client()
     app.logger.disabled = True
@@ -59,7 +60,8 @@ def main() -> int:
         """Submit a form with these headers; True if the group was added."""
         headers = {k.replace("_", "-"): v for k, v in headers.items()}
         client.post("/groups/new", data={"name": name}, headers=headers)
-        return name in client.get("/groups").get_data(as_text=True)
+        with app.app_context():
+            return ResearchGroup.query.filter_by(name=name).count() == 1
 
     print("\nRequests from other websites...\n")
     evil = "https://evil.example"
