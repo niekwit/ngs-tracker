@@ -442,9 +442,9 @@
           <div class="mb-3">
             <label class="form-label fw-semibold mb-1" for="slackToken">Bot Token</label>
             <input type="password" id="slackToken" class="form-control font-monospace form-control-sm"
-                   name="slack_token" placeholder="xoxb-…"
-                   value="{{ slack_token }}">
-            <div class="form-text">Leave blank to keep the existing token.</div>
+                   name="slack_token" autocomplete="off"
+                   placeholder="{{ 'A token is saved' if slack_token_saved else 'xoxb-…' }}">
+            <div class="form-text">Leave blank to keep the existing token. A saved token is not shown.</div>
           </div>
 
           <div class="mb-3">
@@ -487,10 +487,10 @@
         <form method="POST" class="d-flex align-items-center gap-2 flex-wrap">
           <input type="hidden" name="action" value="test_slack_notification">
           <input type="hidden" name="slack_snapshot_channel" value="{{ slack_snapshot_channel }}">
-          <button type="submit" class="btn btn-sm btn-outline-secondary" {% if not slack_token %}disabled title="Save a Bot Token first"{% endif %}>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" {% if not slack_token_saved %}disabled title="Save a Bot Token first"{% endif %}>
             <i class="bi bi-send me-1"></i>Send test message to #{{ slack_snapshot_channel }}
           </button>
-          {% if not slack_token %}
+          {% if not slack_token_saved %}
           <span class="text-muted small">Save a Bot Token first.</span>
           {% endif %}
         </form>
@@ -506,6 +506,12 @@
           <a href="/api/health" target="_blank"><code>/api/</code></a> endpoints.
           Pass it as the <code>X-Api-Key</code> header or <code>?api_key=</code> query parameter.
         </p>
+        {% if api_key is none %}
+        <div class="alert alert-secondary py-2 small">
+          The key is hidden because you are connected from another computer. Open this page on the
+          server itself, or start NGS Tracker with <code>NGS_PASSWORD</code> set.
+        </div>
+        {% else %}
         <div class="input-group mb-3" style="max-width:520px;">
           <input type="text" id="apiKeyInput" class="form-control font-monospace"
                  value="{{ api_key }}" readonly style="font-size:.82rem;">
@@ -515,6 +521,7 @@
             <i class="bi bi-clipboard"></i>
           </button>
         </div>
+        {% endif %}
         <form method="POST">
           <button type="submit" name="action" value="rotate_api_key"
                   class="btn btn-sm btn-outline-danger"

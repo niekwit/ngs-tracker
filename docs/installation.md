@@ -58,6 +58,25 @@ The demo database includes all workflow systems (Snakemake, Nextflow, CWL, Other
 NGS_PORT=8080 ./run.sh
 ```
 
+(access-from-other-computers)=
+## Access from other computers
+
+By default NGS Tracker only accepts connections from the computer it runs on. With `NGS_HOST=0.0.0.0` other computers can connect too. NGS Tracker has no user accounts, so without a password anyone on the network can view, change and delete everything. Set a password with `NGS_PASSWORD`:
+
+```bash
+NGS_HOST=0.0.0.0 NGS_PASSWORD='choose-a-password' ./run.sh
+```
+
+The browser asks for a user name and password; the user name can be anything. The [REST API](api.md) keeps using its API key instead.
+
+Without a password, NGS Tracker shows a warning at startup, and the **Settings** page hides the API key from other computers.
+
+```{warning}
+The connection is not encrypted, so the password and API key can be read by others on an untrusted network. Use an SSH tunnel (`ssh -L 5000:127.0.0.1:5000 user@server`) or a reverse proxy with HTTPS instead. A reverse proxy on the same computer makes every visitor look local, so always set a password behind one, and let it pass on the original `Host` header.
+```
+
+Requests that another website sends through your browser are blocked, so visiting a malicious page cannot change your data.
+
 ## Troubleshooting
 
 ### `ModuleNotFoundError: No module named 'flask'` after installing

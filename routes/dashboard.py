@@ -64,6 +64,7 @@ from models import (
     WorkflowRun,
     db,
 )
+from security import may_see_api_key
 
 
 def register(app):
@@ -452,7 +453,7 @@ def register(app):
             current_user=get_current_user(),
             default_tags=get_default_tags(),
             backup_locations=get_backup_locations(),
-            api_key=get_api_key(),
+            api_key=get_api_key() if may_see_api_key() else None,
             backup_reminder_days=get_backup_reminder_days(),
             logo_path=get_logo_path(),
             snapshot_backup_dir=snap_dir,
@@ -463,7 +464,7 @@ def register(app):
             next_snapshot_time=next_snapshot_time,
             snapshots=_list_snapshots(),
             slack_enabled=get_slack_enabled(),
-            slack_token=get_slack_token(),
+            slack_token_saved=bool(get_slack_token()),
             slack_snapshot_channel=get_slack_snapshot_channel(),
             slack_runs_channel=get_slack_runs_channel(),
         )
