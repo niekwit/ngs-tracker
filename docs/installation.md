@@ -53,11 +53,34 @@ The demo database includes all workflow systems (Snakemake, Nextflow, CWL, Other
 |---|---|---|
 | `NGS_PORT` | `5000` | Port to listen on |
 | `NGS_HOST` | `127.0.0.1` | Bind address — use `0.0.0.0` to expose on the local network |
+| `NGS_PASSWORD` | none | Password for the web interface, see [Access from other computers](#access-from-other-computers) |
+| `NGS_SECRET_KEY` | a fixed value in the source code | Key that signs the session cookie. Set it to a long random value if other computers can connect. |
 | `NGS_SETTINGS_DIR` | `~/.ngs-tracker` | Directory for settings, the change log and caches. The Snakemake client always reads its API key from `~/.ngs-tracker`. |
 
 ```bash
 NGS_PORT=8080 ./run.sh
 ```
+
+Three more variables are set by [demo mode](#demo-mode). They are meant for demos and tests:
+
+| Variable | Description |
+|---|---|
+| `NGS_DB_PATH` | Database to use instead of the one in Settings. This also turns off Slack messages and [settings from the database](settings.md#settings-from-the-database). |
+| `NGS_STORAGE_PATH` | Directory for uploaded files, instead of the one in Settings |
+| `NGS_SNAPSHOT_DIR` | Directory for snapshots, instead of the one in Settings. This also turns off the rclone sync. |
+
+## Internet access
+
+NGS Tracker runs on your own computer, but parts of it need the internet:
+
+| Connection | Made by | Used for | Without it |
+|---|---|---|---|
+| `cdn.jsdelivr.net` | Browser | Layout, icons, charts, and formatted notes | Pages work, but without layout and charts, and notes are shown as typed |
+| `api.github.com` | Browser | Release tags of workflows with a GitHub URL | The tag list stays empty |
+| `api.crossref.org` | Server | Journal names on the [Statistics](stats.md#publications-per-journal) page. The DOIs of published projects are sent. | Journals are missing |
+| `slack.com` | Server | [Slack notifications](settings.md#slack-notifications), if enabled | Nothing is posted |
+
+If rclone is configured, snapshots are also synced to its remote.
 
 ## Access from other computers
 

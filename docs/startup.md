@@ -29,7 +29,7 @@ After=network.target
 
 [Service]
 WorkingDirectory=/path/to/ngs-tracker
-ExecStart=/home/user/miniforge3/condabin/conda run -n ngs-tracker python /path/to/ngs-tracker/app.py
+ExecStart=/home/user/miniforge3/condabin/conda run --no-capture-output -n ngs-tracker python /path/to/ngs-tracker/app.py
 Restart=always
 RestartPreventExitStatus=0
 RestartSec=1
@@ -37,6 +37,8 @@ RestartSec=1
 [Install]
 WantedBy=default.target
 ```
+
+`--no-capture-output` makes messages appear in the log right away. Without it, conda holds them back until the app stops.
 
 **3. Enable and start**
 
@@ -91,6 +93,7 @@ Create `~/Library/LaunchAgents/com.ngs-tracker.plist`:
   <array>
     <string>/Users/user/miniforge3/condabin/conda</string>
     <string>run</string>
+    <string>--no-capture-output</string>
     <string>-n</string>
     <string>ngs-tracker</string>
     <string>python</string>
@@ -101,7 +104,10 @@ Create `~/Library/LaunchAgents/com.ngs-tracker.plist`:
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>/tmp/ngs-tracker.log</string>
   <key>StandardErrorPath</key>
@@ -109,6 +115,8 @@ Create `~/Library/LaunchAgents/com.ngs-tracker.plist`:
 </dict>
 </plist>
 ```
+
+With `SuccessfulExit` set to `false`, launchd starts the app again after a crash or a click on **Restart**, but not after **Stop**. To start it again after **Stop**, run `launchctl start com.ngs-tracker`.
 
 **3. Load the agent**
 
@@ -123,7 +131,7 @@ The agent loads automatically on every subsequent login.
 ```bash
 launchctl unload ~/Library/LaunchAgents/com.ngs-tracker.plist   # stop and disable
 launchctl load   ~/Library/LaunchAgents/com.ngs-tracker.plist   # re-enable
-tail -f /tmp/ngs-tracker.log                                     # live logs
+tail -f /tmp/ngs-tracker.log /tmp/ngs-tracker.err                 # live logs
 ```
 
 ---
@@ -138,7 +146,7 @@ Open **Anaconda Prompt** and run:
 where conda
 ```
 
-Note the path, e.g. `C:\Users\you\miniforge3\condabin\conda.bat`.
+Note the path, e.g. `C:\Users\user\miniforge3\condabin\conda.bat`.
 
 **2. Create a startup script**
 
@@ -146,7 +154,7 @@ Create `C:\path\to\ngs-tracker\start.bat`:
 
 ```bat
 @echo off
-"C:\Users\user\miniforge3\condabin\conda.bat" run -n ngs-tracker python "C:\path\to\ngs-tracker\app.py"
+"C:\Users\user\miniforge3\condabin\conda.bat" run --no-capture-output -n ngs-tracker python "C:\path\to\ngs-tracker\app.py"
 ```
 
 **3. Register the task**
@@ -157,7 +165,7 @@ Open **PowerShell as Administrator**:
 $action  = New-ScheduledTaskAction `
     -Execute "C:\path\to\ngs-tracker\start.bat"
 $trigger = New-ScheduledTaskTrigger -AtLogon
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimitPT0S
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask `
     -TaskName "NGS Tracker" `
     -Action $action `
@@ -185,7 +193,7 @@ To capture logs, redirect output in `start.bat`:
 
 ```bat
 @echo off
-"C:\Users\user\miniforge3\condabin\conda.bat" run -n ngs-tracker python "C:\path\to\ngs-tracker\app.py" >> "%TEMP%\ngs-tracker.log" 2>&1
+"C:\Users\user\miniforge3\condabin\conda.bat" run --no-capture-output -n ngs-tracker python "C:\path\to\ngs-tracker\app.py" >> "%TEMP%\ngs-tracker.log" 2>&1
 ```
 
 ---

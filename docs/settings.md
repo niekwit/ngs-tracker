@@ -2,6 +2,18 @@
 
 All settings are persisted to `~/.ngs-tracker/settings.json` and survive re-clones or moves of the repository. The **Settings** page is accessible from the navbar gear icon.
 
+Workflows, CRISPR libraries, and run templates have their own files in the same directory: `workflows.yaml`, `crispr_libraries.json`, and `run_templates.json`.
+
+## Settings from the database
+
+If several computers use the same database, for example through Dropbox, each has its own settings. To keep them in line, NGS Tracker looks through the database at every start and adds what is missing on this computer:
+
+- tags used by runs, in grey
+- users who created runs or scripts
+- CRISPR libraries
+
+Nothing is removed or changed this way. It does mean that a tag, user, or library you removed comes back at the next start if the database still uses it. Other settings, such as backup locations and workflows, are not shared.
+
 ## Storage paths
 
 | Setting | Description |
@@ -63,7 +75,7 @@ The built-in defaults ship with sensible colours (`failed-QC` → Red, `publishe
 - **Change colour** via the colour dropdown next to each tag
 - **Remove** a tag by clicking ×
 
-Removing a tag from the defaults does not affect runs that already use it.
+Removing a tag from the defaults does not affect runs that already use it. If any do, the tag returns to the list at the next start, see [Settings from the database](#settings-from-the-database).
 
 ## Backup locations
 
@@ -77,7 +89,12 @@ Backup locations are the named destinations shown when recording that a workflow
 
 **Example:** set base path to `/rcs/groups/mylab/backups` for the *RCS* location. When recording a backup, the user enters `project_xyz/run_001` and the stored path is `/rcs/groups/mylab/backups/project_xyz/run_001`.
 
-Locations with no base path behave as before — the user types the full path. The base path can be set (or updated) at any time from the Settings page; existing run records are not affected.
+Without a base path, the user types the full path. The base path can be set (or updated) at any time from the Settings page; existing run records are not affected.
+
+- **Add** a location by entering a name and choosing its type
+- **Remove** a location by clicking × on its badge. Existing backup records are kept, and shown with a `(removed)` label on the run detail page.
+
+The built-in defaults are **Local** (local), **RCS** (remote), and **RFS** (remote). They can be changed freely.
 
 ## Backup reminder
 
@@ -188,6 +205,10 @@ The **Restore Snapshot** table shows an **Integrity** badge for each snapshot:
 
 If any snapshot shows **Failed**, a red warning banner appears at the top of the Restore Snapshot section. Take a fresh snapshot and do not rely on the failed file for recovery.
 
+### Snapshot notes
+
+In the **Note** column of the same table you can describe a snapshot, for example `before the big clean-up`. Notes are stored in the backup directory.
+
 ### Restoring a snapshot
 
 The **Restore Snapshot** table in Settings lists all available snapshots, newest first. Each row shows the timestamp, integrity status, and whether an uploads snapshot is included. Click **Restore** to:
@@ -205,7 +226,7 @@ If the snapshot you chose is corrupt, if the current uploads cannot be saved in 
 The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 
 ```{note}
-Your database is already inside Dropbox (`/mnt/4TB_SSD/Dropbox/ngs-tracker/`), giving you continuous cloud sync. Snapshot backup is most useful for a second off-Dropbox copy (e.g. an external drive) or for point-in-time recovery in case a corruption syncs to the cloud before you notice.
+If your database is in a synced folder such as Dropbox, a corrupted file is synced too. Keep the snapshots somewhere else, for example on an external drive, so that you can go back to an earlier version.
 ```
 
 ## Slack notifications
@@ -303,33 +324,3 @@ Slack settings are saved to `~/.ngs-tracker/settings.json`:
 | `slack_token` | Bot User OAuth Token (`xoxb-…`) |
 | `slack_snapshot_channel` | Channel name for snapshot events (without `#`) |
 | `slack_runs_channel` | Channel name for workflow run registrations (without `#`) |
-
-## Backup locations
-
-Backup locations are the named destinations shown on every run form. Each location has a **type**:
-
-| Type | Icon | Use case |
-|---|---|---|
-| **Local** | HDD | On-machine or directly attached storage |
-| **Remote** | Server | HPC scratch, RCS, RFS, NAS, cloud |
-
-### Managing locations
-
-From the Settings page you can:
-
-- **Add** a location by entering a name and selecting Local or Remote, then clicking Add
-- **Remove** a location by clicking × on its badge
-
-Removing a location does not delete backup records from existing runs — historical entries are preserved and shown with a `(removed)` label on the run detail page.
-
-### Default locations
-
-The built-in defaults are:
-
-| Name | Type |
-|---|---|
-| Local | Local |
-| RCS | Remote |
-| RFS | Remote |
-
-These are written to `settings.json` on first use and can be freely modified.

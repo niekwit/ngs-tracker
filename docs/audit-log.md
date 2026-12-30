@@ -1,15 +1,17 @@
 # Audit log
 
-Every create, update, trash, restore, and delete action is appended to a plain-text log file at `~/.ngs-tracker/changes.log`.
+Every time a research group, researcher, project, workflow run, sample, script, or file is created, updated, trashed, restored, or deleted, a line is appended to the plain-text log file `~/.ngs-tracker/changes.log`. New snapshots and sent Slack messages are logged too.
+
+Changes to settings, users, tags, backup locations, workflows, CRISPR libraries, and run templates are not logged.
 
 ## Log format
 
 Each line contains a timestamp, action type, model name, record ID, user, and a human-readable detail string:
 
 ```
-2025-06-12 14:03:22 | CREATE   | WorkflowRun         | id=42     | user=Niek                 | rna-seq-star-deseq2 (project: KO screen)
-2025-06-12 14:05:01 | UPDATE   | WorkflowRun         | id=42     | user=Niek                 | rna-seq-star-deseq2 status=completed
-2025-06-12 14:10:44 | CREATE   | AttachedFile        | id=17     | user=Niek                 | config.yaml [config] on run id=42
+2025-06-12 14:03:22 | CREATE   | WorkflowRun         | id=42     | user=user                 | rna-seq-star-deseq2 (project: KO screen)
+2025-06-12 14:05:01 | UPDATE   | WorkflowRun         | id=42     | user=user                 | rna-seq-star-deseq2 status=completed
+2025-06-12 14:10:44 | CREATE   | AttachedFile        | id=17     | user=user                 | config.yaml [config] on run id=42
 ```
 
 ## Rotation

@@ -14,7 +14,7 @@ A quick-reference list of all research groups with researcher and project counts
 
 ### Recent runs
 
-The eight most recently added workflow runs, with links to the run and its parent project.
+The eight workflow runs with the latest run date, with links to the run and its parent project.
 
 ### Status breakdown
 
@@ -43,9 +43,9 @@ If Slack notifications are configured, a daily summary of overdue runs is also p
 
 A progress bar showing the percentage of runs with at least one backup location recorded, followed by a per-location breakdown using your configured backup locations.
 
-When runs are missing a backup, the progress bar is clickable — a modal opens listing every unprotected run with links to the run and its parent project. A red **N without backup** link next to the coverage summary provides the same shortcut.
+When runs are missing a backup, the progress bar is clickable — a modal opens listing every completed or failed run without a backup, with links to the run and its parent project. A red **N without backup** link next to the coverage summary provides the same shortcut.
 
-Runs tagged **published-data** are excluded from all backup coverage calculations (count, percentage, per-location totals, and the unprotected-runs modal), since publicly available data is considered inherently accessible without a dedicated backup.
+Runs tagged **published-data** do count here. They are only left out of the [backup reminder](#backup-reminder).
 
 ---
 
@@ -56,7 +56,7 @@ The search box in the navbar searches all record types simultaneously:
 - Research Groups (name, description)
 - Researchers (name, email)
 - Projects (name, description)
-- Workflow Runs (workflow name, description, notes)
+- Workflow Runs (workflow name, description, tags, notes)
 - Samples (name, description)
 - Scripts (filename, description)
 
