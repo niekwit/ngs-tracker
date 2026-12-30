@@ -41,6 +41,52 @@ from models import (
 )
 
 
+def _backup_subpath(stored_path: str, base_path: str) -> str:
+    """The part of a stored backup path that is editable in the run form.
+
+    A path outside the location's base path is returned whole.
+    """
+    base = base_path.rstrip("/")
+    if base and (stored_path == base or stored_path.startswith(base + "/")):
+        return stored_path[len(base) :].lstrip("/")
+    return stored_path
+
+
+def _backups_from_form(form, existing: list[dict]) -> list[dict]:
+    """Build a run's backup records from the submitted run form.
+
+    Records the user did not change are kept exactly as stored, even if the
+    location's base path was changed in Settings since. Records at locations
+    that were removed from Settings are kept while they stay ticked.
+    """
+    selected = set(form.getlist("backup_loc"))
+    stored = {b["location"]: b for b in existing}
+    locations = get_backup_locations()
+    backups = []
+    for loc in locations:
+        name = loc["name"]
+        if name not in selected:
+            continue
+        subpath = form.get(f"backup_path_{name}", "").strip()
+        base = loc.get("base_path", "").strip()
+        old = stored.get(name)
+        if old and subpath == _backup_subpath(old.get("path") or "", base).strip():
+            backups.append(old)
+            continue
+        if base and subpath:
+            full = base.rstrip("/") + "/" + subpath.lstrip("/")
+        else:
+            full = base or subpath
+        backups.append({"location": name, "path": full})
+    configured = {loc["name"] for loc in locations}
+    backups += [
+        b
+        for b in existing
+        if b["location"] not in configured and b["location"] in selected
+    ]
+    return backups
+
+
 def register(app):
     PER_PAGE = 50
 
@@ -434,20 +480,7 @@ def register(app):
             shared_storage_path = request.form.get("shared_storage_path", "").strip()
             status = request.form.get("status", "completed")
             run_date = _parse_datetime(request.form.get("run_date", ""))
-            selected_locs = set(request.form.getlist("backup_loc"))
-            backups = []
-            for loc in get_backup_locations():
-                if loc["name"] not in selected_locs:
-                    continue
-                subpath = request.form.get(f"backup_path_{loc['name']}", "").strip()
-                base = loc.get("base_path", "").strip()
-                if base and subpath:
-                    full = base.rstrip("/") + "/" + subpath.lstrip("/")
-                elif base:
-                    full = base
-                else:
-                    full = subpath
-                backups.append({"location": loc["name"], "path": full})
+            backups = _backups_from_form(request.form, [])
             wf_list = load_workflows()
             wf_systems = {w["name"]: w.get("system", "snakemake") for w in wf_list}
             workflow_system = wf_systems.get(workflow_name, "other")
@@ -472,6 +505,7 @@ def register(app):
                     default_tags=default_tags,
                     extra_tags=[],
                     backup_locations=get_backup_locations(),
+                    backup_subpath=_backup_subpath,
                     prefill=prefill,
                     templates=load_run_templates(),
                     wf_systems_json=json.dumps(wf_systems),
@@ -544,6 +578,7 @@ def register(app):
             default_tags=default_tags,
             extra_tags=[],
             backup_locations=get_backup_locations(),
+            backup_subpath=_backup_subpath,
             prefill=prefill,
             templates=load_run_templates(),
             wf_systems_json=json.dumps(
@@ -565,35 +600,35 @@ def register(app):
             .all()
         )
         if request.method == "POST":
-            run.workflow_name = request.form.get("workflow_name", "").strip()
-            run.workflow_tag = request.form.get("workflow_tag", "").strip()
+            workflow_name = request.form.get("workflow_name", "").strip()
+            same_workflow = workflow_name == run.workflow_name
+            run.workflow_name = workflow_name
+            # The tag field is not submitted while its list is still loading
+            if "workflow_tag" in request.form:
+                run.workflow_tag = request.form["workflow_tag"].strip()
+            elif not same_workflow:
+                run.workflow_tag = ""
             run.description = request.form.get("description", "").strip()
             run.notes = request.form.get("notes", "").strip()
             run.shared_storage_path = request.form.get(
                 "shared_storage_path", ""
             ).strip()
             run.status = request.form.get("status", "completed")
-            run.run_date = _parse_datetime(request.form.get("run_date", ""))
-            selected_locs = set(request.form.getlist("backup_loc"))
-            edit_backups = []
-            for loc in get_backup_locations():
-                if loc["name"] not in selected_locs:
-                    continue
-                subpath = request.form.get(f"backup_path_{loc['name']}", "").strip()
-                base = loc.get("base_path", "").strip()
-                if base and subpath:
-                    full = base.rstrip("/") + "/" + subpath.lstrip("/")
-                elif base:
-                    full = base
-                else:
-                    full = subpath
-                edit_backups.append({"location": loc["name"], "path": full})
-            run.backups = json.dumps(edit_backups)
+            # The form only has a date: keep the time of day if it is unchanged
+            run_date = request.form.get("run_date", "").strip()
+            if not run.run_date or run_date != run.run_date.strftime("%Y-%m-%d"):
+                run.run_date = _parse_datetime(run_date)
+            run.backups = json.dumps(_backups_from_form(request.form, run.backups_list))
             wf_systems = {
                 w["name"]: w.get("system", "snakemake") for w in load_workflows()
             }
-            run.workflow_system = wf_systems.get(run.workflow_name, "other")
-            run.crispr_library = request.form.get("crispr_library", "").strip()
+            run.workflow_system = wf_systems.get(
+                run.workflow_name,
+                (run.workflow_system or "other") if same_workflow else "other",
+            )
+            # Not in the form when there are no libraries to choose from
+            if "crispr_library" in request.form:
+                run.crispr_library = request.form["crispr_library"].strip()
             run.genome = request.form.get("genome", "").strip()
             run.genome_release = request.form.get("genome_release", "").strip()
             for t in request.form.get("new_tags", "").split(","):
@@ -621,6 +656,7 @@ def register(app):
             default_tags=default_tags,
             extra_tags=extra_tags,
             backup_locations=get_backup_locations(),
+            backup_subpath=_backup_subpath,
             prefill=None,
             templates=[],
             wf_systems_json=json.dumps(

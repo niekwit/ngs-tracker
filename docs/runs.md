@@ -175,11 +175,23 @@ The **Shared storage path** field stores the cloud or network location where res
 
 The path is shown on the run detail page in the Backup Status card and is included in the [Slack notification](#slack-notification) message if set.
 
+## Editing a run
+
+Saving the edit form changes only the fields you changed. Values that can no longer be chosen from a list stay selected and are marked as not in the list:
+
+- a release tag or commit that is missing from the fetched list, or when the list could not be loaded
+- a workflow that is no longer in the workflow list
+- a CRISPR library that is no longer in the library list
+
+The form shows the run date without its time. The time of day is kept unless you change the date.
+
 ## Backup status
 
 Each run records which backup locations hold a copy, along with an optional storage path for each. Locations are configured in [Settings](settings.md).
 
 The run detail page shows a check or cross for every configured location. Locations that have been removed from the config but were recorded on historical runs appear with a `(removed)` label — the data is preserved.
+
+When you edit a run, these locations stay listed with the same label. They are kept when you save, unless you untick them. A stored path is also left as it is when the base path of its location has changed since, unless you edit it.
 
 ## Notes
 

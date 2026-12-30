@@ -417,7 +417,9 @@ def register(app):
             except Exception as e:
                 flash(f"Could not create directories: {e}", "danger")
                 return redirect(url_for("setup"))
-            save_settings({"storage_path": storage_path, "db_path": db_path})
+            settings = load_settings()
+            settings.update({"storage_path": storage_path, "db_path": db_path})
+            save_settings(settings)
             flash(
                 "Settings saved. Restart the server for the database path to take effect.",
                 "success",
