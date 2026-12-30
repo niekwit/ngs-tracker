@@ -160,6 +160,33 @@ def main() -> int:
         backup._sidecar(Path(latest)).write_text(backup._sha256(Path(latest)))
         check("snapshot failing integrity_check is replaced", backup.run_snapshot()[0])
 
+        uploads_copy = (
+            dest / "uploads" / ts_of(snaps()[-1])
+            if backup._RSYNC_AVAILABLE
+            else dest / "uploads.tar.gz"
+        )
+        hidden = tmp / "hidden"
+        uploads_copy.rename(hidden)
+        check(
+            "restore reports a missing uploads copy",
+            backup.restore_snapshot(ts_of(snaps()[-1]), mock.Mock()) is False,
+        )
+        hidden.rename(uploads_copy)
+
+        execute("INSERT INTO t VALUES (3)")
+        with mock.patch(f"backup.{uploads_fn}", side_effect=KeyboardInterrupt):
+            try:
+                backup.run_snapshot()
+            except KeyboardInterrupt:
+                pass
+        check(
+            "interrupted uploads copy is not listed as available",
+            not backup.list_snapshots()[0]["has_uploads"],
+        )
+        check("interrupted uploads copy is retried", backup.run_snapshot()[0])
+        execute("DELETE FROM t WHERE rowid = (SELECT max(rowid) FROM t)")
+        backup.run_snapshot()
+
         print("\nPruning and restore...\n")
         check("pruned to the keep limit", len(snaps()) == 3)
         for v in (4, 5, 6):
@@ -179,6 +206,18 @@ def main() -> int:
         execute("INSERT INTO t VALUES (8)")
         backup.run_snapshot()
         check("next snapshot prunes back to the limit", len(snaps()) == 3)
+
+        (storage / "manual.txt").write_text("added outside the app")
+        forced, _ = backup.run_snapshot(force=True)
+        check("forced snapshot ignores the unchanged database", forced)
+        backup.restore_snapshot(ts_of(snaps()[0]), mock.Mock())
+        backup.restore_snapshot(ts_of(forced), mock.Mock())
+        check("it keeps files added directly", (storage / "manual.txt").exists())
+
+        backup.run_snapshot()
+        with mock.patch.object(backup, "get_snapshot_keep", lambda: 1):
+            skipped = backup.run_snapshot()[0] is None
+        check("skipped check applies a lower keep limit", skipped and len(snaps()) == 1)
 
     print()
     if failed:

@@ -111,11 +111,12 @@ The database snapshot uses SQLite's built-in online backup API, which produces a
 
 ### Unchanged databases are skipped
 
-Before writing a snapshot, NGS Tracker compares the content of the database with the newest snapshot. If nothing has changed, no snapshot is made, so identical copies never push older versions out of the **Keep** limit. This applies to scheduled snapshots, **Snapshot Now**, and the safety snapshot taken before a restore.
+Before writing a snapshot, NGS Tracker compares the content of the database with the newest snapshot. If nothing has changed, no snapshot is made, so identical copies never push older versions out of the **Keep** limit. This applies to scheduled snapshots and **Snapshot Now**. The safety snapshot taken before a restore is always made.
 
 - Uploads are covered by the same check, because every file uploaded or deleted through NGS Tracker is also recorded in the database. Files edited directly in the storage directory do not trigger a snapshot on their own.
+- Skipped checks still prune old snapshots, so lowering **Keep** takes effect at the next check.
 - Skipped checks do not send a Slack message or add an audit log entry. The one exception is a failed rclone sync, which is still reported to Slack.
-- A new snapshot is always made if the newest one is corrupt, or if its uploads copy failed or is missing.
+- A new snapshot is always made if the newest one is corrupt, or if its uploads copy failed, was interrupted or is missing.
 
 ### Cloud backup via rclone
 
@@ -189,17 +190,17 @@ If any snapshot shows **Failed**, a red warning banner appears at the top of the
 
 The **Restore Snapshot** table in Settings lists all available snapshots, newest first. Each row shows the timestamp, integrity status, and whether an uploads snapshot is included. Click **Restore** to:
 
-1. Automatically take a safety snapshot of the current state first (so you can undo the restore), unless the newest snapshot already matches it
+1. Automatically take a safety snapshot of the current state first (so you can undo the restore)
 2. Decompress the DB snapshot and write it into the live database — no restart required
 3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract `uploads.tar.gz`.
 
 ```{warning}
-Restoring overwrites the live database and uploads. The current state is always in a snapshot first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
+Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
 
 If the current uploads cannot be saved in the safety snapshot, the restore is cancelled and nothing is changed. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
 
-The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next snapshot is made.
+The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 
 ```{note}
 Your database is already inside Dropbox (`/mnt/4TB_SSD/Dropbox/ngs-tracker/`), giving you continuous cloud sync. Snapshot backup is most useful for a second off-Dropbox copy (e.g. an external drive) or for point-in-time recovery in case a corruption syncs to the cloud before you notice.

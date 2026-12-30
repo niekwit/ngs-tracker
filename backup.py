@@ -44,7 +44,7 @@ def _uploads_failed_marker(gz_path: Path) -> Path:
 
 
 def uploads_copy_failed(snapshot_path: str | Path) -> bool:
-    """True if the uploads copy belonging to this DB snapshot failed."""
+    """True if this DB snapshot's uploads copy failed or was interrupted."""
     return _uploads_failed_marker(Path(snapshot_path)).exists()
 
 
@@ -142,7 +142,9 @@ def _verify_and_store(gz_path: Path) -> bool:
     return ok
 
 
-def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]:
+def run_snapshot(
+    protect_ts: str | None = None, force: bool = False
+) -> tuple[str | None, str | None]:
     """
     Write a timestamped DB snapshot and back up the uploads directory.
     Skipped when the database is unchanged since the newest snapshot. Every
@@ -150,6 +152,7 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
     On Linux with rsync: incremental hardlink snapshot per timestamp.
     Otherwise: single overwritten tar.gz archive.
     protect_ts: timestamp of a snapshot that must survive pruning.
+    force: write a snapshot even if the database is unchanged.
     Returns (db_snapshot_path, rclone_error) where db_snapshot_path is None
     when the snapshot was skipped, and rclone_error is None when rclone is not
     configured or succeeded, or an error string on failure.
@@ -176,15 +179,22 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
     src.close()
     dst.close()
 
-    if _matches_latest_snapshot(tmp_db, db_dir, storage_path):
+    if not force and _matches_latest_snapshot(tmp_db, db_dir, storage_path):
         tmp_db.unlink()
         _log.info("Database unchanged since the last snapshot; skipping.")
-        # Still sync, so an earlier failed sync is retried
+        # Still prune and sync, so that a lowered keep limit is applied and an
+        # earlier failed sync is retried
+        _prune_snapshots(dest_root, protect_ts)
         rclone_error = _sync_to_remote(dest_root)
         set_last_snapshot_time(datetime.now().strftime("%Y-%m-%d %H:%M"))
         return None, rclone_error
 
     snapshot_gz = db_dir / f"ngs_tracker_{ts}.db.gz"
+    copy_uploads = bool(storage_path) and Path(storage_path).exists()
+    if copy_uploads:
+        # Cleared once the uploads are copied, so that a failed or interrupted
+        # copy is never mistaken for a complete one
+        _uploads_failed_marker(snapshot_gz).touch()
     with (
         open(tmp_db, "rb") as f_in,
         gzip.open(snapshot_gz, "wb", compresslevel=6) as f_out,
@@ -195,7 +205,7 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
     _verify_and_store(snapshot_gz)
 
     # Uploads backup — failures are non-fatal so the DB snapshot is always recorded
-    if storage_path and Path(storage_path).exists():
+    if copy_uploads:
         try:
             if _RSYNC_AVAILABLE:
                 _rsync_uploads(storage_path, dest_root, ts)
@@ -209,17 +219,11 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
                     tmp_gz.replace(uploads_gz)
                 finally:
                     tmp_gz.unlink(missing_ok=True)
+            _uploads_failed_marker(snapshot_gz).unlink(missing_ok=True)
         except Exception as exc:
             _log.warning("Uploads backup failed (DB snapshot still saved): %s", exc)
-            # Ensures the next run retries, even if the database is unchanged
-            _uploads_failed_marker(snapshot_gz).touch()
 
-    _prune_db_snapshots(db_dir, protect_ts)
-    if _RSYNC_AVAILABLE:
-        uploads_dir = dest_root / "uploads"
-        if uploads_dir.exists():
-            _prune_upload_snapshots(uploads_dir, protect_ts)
-
+    _prune_snapshots(dest_root, protect_ts)
     rclone_error = _sync_to_remote(dest_root)
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -279,6 +283,13 @@ def _rclone_sync(local_dir: Path, remote: str) -> None:
         check=True,
         timeout=600,
     )
+
+
+def _prune_snapshots(dest_root: Path, protect_ts: str | None = None) -> None:
+    _prune_db_snapshots(dest_root / "db", protect_ts)
+    uploads_dir = dest_root / "uploads"
+    if _RSYNC_AVAILABLE and uploads_dir.exists():
+        _prune_upload_snapshots(uploads_dir, protect_ts)
 
 
 def _prune_db_snapshots(db_dir: Path, protect_ts: str | None = None) -> None:
@@ -387,8 +398,8 @@ def restore_snapshot(ts: str, engine) -> bool:
     Restore DB and uploads from snapshot timestamp ts.
     engine is the SQLAlchemy engine (db.engine) — its pool is disposed
     before the DB file is overwritten.
-    Returns False if uploads were left as they are because the snapshot's
-    uploads copy failed: restoring a partial copy would delete live files.
+    Returns False if uploads were left as they are because the snapshot has no
+    complete uploads copy: restoring a partial one would delete live files.
     """
     backup_dir = get_snapshot_backup_dir()
     if not backup_dir:
@@ -418,8 +429,10 @@ def restore_snapshot(ts: str, engine) -> bool:
     finally:
         tmp.unlink(missing_ok=True)
 
-    if uploads_copy_failed(snap_gz):
-        _log.warning("Uploads copy of snapshot %s failed; uploads not restored", ts)
+    if storage_path and (
+        uploads_copy_failed(snap_gz) or not _uploads_copy_exists(snap_gz)
+    ):
+        _log.warning("No complete uploads copy in snapshot %s; not restored", ts)
         return False
 
     # Restore uploads

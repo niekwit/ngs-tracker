@@ -389,27 +389,24 @@ def register(app):
                     return redirect(url_for("setup"))
                 try:
                     # Safety copy before overwriting; rclone result ignored here.
+                    # Forced, because files added directly to the storage directory
+                    # are not in the database but would be deleted by the restore.
                     # protect_ts stops pruning from deleting the restore target.
-                    safety_path, _ = run_snapshot(protect_ts=ts)
-                    if safety_path and uploads_copy_failed(safety_path):
+                    safety_path, _ = run_snapshot(protect_ts=ts, force=True)
+                    if uploads_copy_failed(safety_path):
                         raise RuntimeError(
                             "the current uploads could not be saved first, so nothing "
                             "was changed. Check the application log."
                         )
-                    safety_note = (
-                        "A safety snapshot of the previous state was saved first."
-                        if safety_path
-                        else "The previous state was already saved in the latest snapshot."
-                    )
                     uploads_restored = restore_snapshot(ts, db.engine)
                     db_log(
                         "UPDATE",
                         "Snapshot",
                         0,
-                        f"Restored to snapshot {ts}. {safety_note}",
+                        f"Restored to snapshot {ts} (safety copy saved first)",
                     )
                     flash(
-                        f"Restored to snapshot {ts}. {safety_note}",
+                        f"Restored to snapshot {ts}. A safety snapshot of the previous state was saved first.",
                         "success",
                     )
                     if not uploads_restored:
