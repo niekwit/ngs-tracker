@@ -28,7 +28,7 @@ When creating or editing a run you can fill in:
 A researcher can fill in the run details in Excel:
 
 1. On the **Workflows** page, click **Download Template** and send the file to the researcher.
-2. They fill in the yellow cells: workflow, version, run date, status, description, genome, notes, and Yes or No for each default tag.
+2. They fill in the yellow cells: workflow, version, run date, status, description, genome, genome release, notes, and Yes or No for each default tag.
 3. On the new-run form, choose the returned file under **Import from researcher spreadsheet**.
 
 This only fills in the form. Choose the project, check the fields, and save the run yourself.
@@ -41,7 +41,7 @@ NGS Tracker checks whether another non-trashed run already exists with the same 
 - **Web form (at creation)** — the same warning also fires as a flash message immediately after a new duplicate run is saved.
 - **REST API** — the create response body includes `"duplicate_warning": true` and `"duplicate_of": [<id>, ...]` alongside the normal 201 payload.
 
-The check is date-based (same day), not time-based, so re-running a pipeline later the same day is still flagged. Delete whichever run was submitted accidentally. Runs whose descriptions or samples differ are not flagged, see [Filtering by duplicates](#filtering-by-duplicates).
+The check is date-based (same day), not time-based, so re-running a pipeline later the same day is still flagged. Delete whichever run was submitted accidentally. Two runs are not flagged if both have a description and these differ, or if both have samples and these differ, see [Filtering by duplicates](#filtering-by-duplicates).
 
 ![duplicate_runs](_static/screenshots/duplicates.png)
 

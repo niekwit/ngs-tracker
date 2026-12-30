@@ -1,6 +1,6 @@
 # Audit log
 
-Every time a research group, researcher, project, workflow run, sample, script, or file is created, updated, trashed, restored, or deleted, a line is appended to the plain-text log file `~/.ngs-tracker/changes.log`. New snapshots and sent Slack messages are logged too.
+Every time a research group, researcher, project, workflow run, sample, script, or file is created, updated, trashed, restored, or deleted, a line is appended to the plain-text log file `~/.ngs-tracker/changes.log`. New snapshots and Slack messages sent by hand from a run or script page are logged too. Automatic Slack notifications are not.
 
 Changes to settings, users, tags, backup locations, workflows, CRISPR libraries, and run templates are not logged.
 

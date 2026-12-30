@@ -75,8 +75,8 @@ Each slice is labelled with the journal name, count, and percentage. **Clicking 
 navigates to the runs list filtered to show only runs belonging to projects published in
 that journal — useful for compiling a methods summary for a specific venue.
 
-Only links to `doi.org` are recognised, for example `https://doi.org/10.1038/…`. Projects with
-another kind of link, such as the page of the article on the journal's website, are left out.
+Only links that contain `doi.org/` are recognised, for example `https://doi.org/10.1038/…`. Projects
+with another kind of link, such as the page of the article on the journal's website, are left out.
 The chart is not shown if no journal name was found.
 
 ![publications_per_journal](_static/screenshots/publications_per_journal.png)
