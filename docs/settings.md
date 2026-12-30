@@ -155,14 +155,14 @@ rclone failures are non-fatal — if the sync fails, a warning is logged but the
     ...
 ```
 
-**Other platforms:** Uploads are compressed into a single `uploads.tar.gz` archive (overwritten on each snapshot).
+**Other platforms:** Uploads are compressed into a full archive named after the snapshot. To limit disk use, only the newest archive is kept, so restoring an older snapshot restores the database only.
 
 ```
 <backup directory>/
   db/
     ngs_tracker_YYYYMMDD_HHMMSS.db.gz
     ...
-  uploads.tar.gz   ← latest uploads, overwritten each run
+  uploads_YYYYMMDD_HHMMSS.tar.gz   ← uploads of the newest snapshot
 ```
 
 The **Snapshot Now** button (visible once a directory is configured) triggers an immediate check and shows the result as a flash message: either the path of the new snapshot, or a note that the database is unchanged. **Last checked**, next to the status badge, is the time of the last check, including skipped ones.
@@ -192,13 +192,13 @@ The **Restore Snapshot** table in Settings lists all available snapshots, newest
 
 1. Automatically take a safety snapshot of the current state first (so you can undo the restore)
 2. Decompress the DB snapshot and write it into the live database — no restart required
-3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract `uploads.tar.gz`.
+3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract the snapshot's uploads archive over it, if there is one; files added since then are not removed.
 
 ```{warning}
 Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
 
-If the current uploads cannot be saved in the safety snapshot, the restore is cancelled and nothing is changed. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
+If the current uploads cannot be saved in the safety snapshot, or the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database itself is damaged, the restore goes ahead with a warning. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
 
 The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 

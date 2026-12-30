@@ -380,7 +380,7 @@ def register(app):
                 return redirect(url_for("setup") + "#snapshot-backup")
 
             if action == "restore_snapshot":
-                from backup import restore_snapshot, run_snapshot, uploads_copy_failed
+                from backup import restore_with_safety_copy
                 from models import db
 
                 ts = request.form.get("snapshot_ts", "").strip()
@@ -388,17 +388,7 @@ def register(app):
                     flash("No snapshot selected.", "danger")
                     return redirect(url_for("setup"))
                 try:
-                    # Safety copy before overwriting; rclone result ignored here.
-                    # Forced, because files added directly to the storage directory
-                    # are not in the database but would be deleted by the restore.
-                    # protect_ts stops pruning from deleting the restore target.
-                    safety_path, _ = run_snapshot(protect_ts=ts, force=True)
-                    if uploads_copy_failed(safety_path):
-                        raise RuntimeError(
-                            "the current uploads could not be saved first, so nothing "
-                            "was changed. Check the application log."
-                        )
-                    uploads_restored = restore_snapshot(ts, db.engine)
+                    warnings = restore_with_safety_copy(ts, db.engine)
                     db_log(
                         "UPDATE",
                         "Snapshot",
@@ -409,11 +399,8 @@ def register(app):
                         f"Restored to snapshot {ts}. A safety snapshot of the previous state was saved first.",
                         "success",
                     )
-                    if not uploads_restored:
-                        flash(
-                            "Only the database was restored: this snapshot has no complete uploads copy, so the current uploads were left as they are.",
-                            "warning",
-                        )
+                    for warning in warnings:
+                        flash(warning, "warning")
                 except Exception as e:
                     flash(f"Restore failed: {e}", "danger")
                 return redirect(url_for("setup"))

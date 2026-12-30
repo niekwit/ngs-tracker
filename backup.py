@@ -7,7 +7,9 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
+from functools import wraps
 from pathlib import Path
 
 _log = logging.getLogger("ngs_tracker.backup")
@@ -25,6 +27,20 @@ from config import (
 
 _RSYNC_AVAILABLE = sys.platform == "linux" and bool(shutil.which("rsync"))
 _RCLONE_AVAILABLE = bool(shutil.which("rclone"))
+
+
+# Snapshots and restores can start from the scheduler thread and from web
+# requests; they must not overlap. Reentrant, as a restore takes a snapshot.
+_snapshot_lock = threading.RLock()
+
+
+def _serialized(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with _snapshot_lock:
+            return func(*args, **kwargs)
+
+    return wrapper
 
 
 def _sidecar(gz_path: Path) -> Path:
@@ -48,12 +64,45 @@ def uploads_copy_failed(snapshot_path: str | Path) -> bool:
     return _uploads_failed_marker(Path(snapshot_path)).exists()
 
 
+def _uploads_archive(dest_root: Path, ts: str) -> Path:
+    """Uploads archive of snapshot ts, on platforms without rsync."""
+    return dest_root / f"uploads_{ts}.tar.gz"
+
+
 def _uploads_copy_exists(gz_path: Path) -> bool:
     dest_root = gz_path.parent.parent
+    ts = gz_path.name.replace("ngs_tracker_", "").replace(".db.gz", "")
     if _RSYNC_AVAILABLE:
-        ts = gz_path.name.replace("ngs_tracker_", "").replace(".db.gz", "")
         return (dest_root / "uploads" / ts).is_dir()
-    return (dest_root / "uploads.tar.gz").exists()
+    return _uploads_archive(dest_root, ts).exists()
+
+
+def _integrity_ok(db_path: Path) -> bool:
+    """True if the database passes SQLite's integrity_check."""
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            result = conn.execute("PRAGMA integrity_check").fetchone()
+        finally:
+            conn.close()
+        return bool(result and result[0] == "ok")
+    except sqlite3.Error as exc:
+        _log.error("Integrity check failed for %s: %s", db_path, exc)
+        return False
+
+
+def _snapshot_intact(gz_path: Path) -> bool:
+    """True if the snapshot decompresses to a database that is not corrupt."""
+    tmp = gz_path.parent / f"_verify_{gz_path.name}.tmp.db"
+    try:
+        with gzip.open(gz_path, "rb") as f_in, open(tmp, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        return _integrity_ok(tmp)
+    except Exception as exc:
+        _log.error("Snapshot integrity check failed for %s: %s", gz_path.name, exc)
+        return False
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _db_content_hash(db_path: Path) -> str:
@@ -99,12 +148,7 @@ def _matches_latest_snapshot(new_db: Path, db_dir: Path, storage_path: str) -> b
             return False
         with gzip.open(latest, "rb") as f_in, open(tmp, "wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
-        conn = sqlite3.connect(str(tmp))
-        try:
-            result = conn.execute("PRAGMA integrity_check").fetchone()
-        finally:
-            conn.close()
-        if not result or result[0] != "ok":
+        if not _integrity_ok(tmp):
             return False
         return _db_content_hash(tmp) == _db_content_hash(new_db)
     except Exception as exc:
@@ -123,25 +167,13 @@ def _verify_and_store(gz_path: Path) -> bool:
     digest = _sha256(gz_path)
     _sidecar(gz_path).write_text(digest + "\n")
 
-    tmp = gz_path.parent / f"_verify_{gz_path.name}.tmp.db"
-    ok = False
-    try:
-        with gzip.open(gz_path, "rb") as f_in, open(tmp, "wb") as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        conn = sqlite3.connect(str(tmp))
-        result = conn.execute("PRAGMA integrity_check").fetchone()
-        conn.close()
-        ok = bool(result and result[0] == "ok")
-    except Exception as exc:
-        _log.error("Snapshot integrity check failed for %s: %s", gz_path.name, exc)
-    finally:
-        tmp.unlink(missing_ok=True)
-
+    ok = _snapshot_intact(gz_path)
     if not ok:
         _log.error("Snapshot %s failed SQLite integrity_check", gz_path.name)
     return ok
 
 
+@_serialized
 def run_snapshot(
     protect_ts: str | None = None, force: bool = False
 ) -> tuple[str | None, str | None]:
@@ -150,7 +182,7 @@ def run_snapshot(
     Skipped when the database is unchanged since the newest snapshot. Every
     upload is recorded in the database, so this covers uploads as well.
     On Linux with rsync: incremental hardlink snapshot per timestamp.
-    Otherwise: single overwritten tar.gz archive.
+    Otherwise: a tar.gz archive, of which only the newest is kept.
     protect_ts: timestamp of a snapshot that must survive pruning.
     force: write a snapshot even if the database is unchanged.
     Returns (db_snapshot_path, rclone_error) where db_snapshot_path is None
@@ -165,10 +197,15 @@ def run_snapshot(
     db_path = settings.get("db_path") or str(DEFAULT_DB)
     storage_path = settings.get("storage_path", "")
 
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest_root = Path(backup_dir)
     db_dir = dest_root / "db"
     db_dir.mkdir(parents=True, exist_ok=True)
+
+    # Never reuse the name of a snapshot made within the same second
+    started = datetime.now()
+    while (db_dir / f"ngs_tracker_{started:%Y%m%d_%H%M%S}.db.gz").exists():
+        started += timedelta(seconds=1)
+    ts = started.strftime("%Y%m%d_%H%M%S")
 
     # DB snapshot — SQLite online backup API + gzip
     tmp_db = db_dir / f"ngs_tracker_{ts}.db"
@@ -210,13 +247,14 @@ def run_snapshot(
             if _RSYNC_AVAILABLE:
                 _rsync_uploads(storage_path, dest_root, ts)
             else:
-                uploads_gz = dest_root / "uploads.tar.gz"
-                # Replace the shared archive only once the new one is complete
+                # Only give the archive its final name once it is complete
                 tmp_gz = dest_root / "_uploads.tmp.tar.gz"
                 try:
                     with tarfile.open(tmp_gz, "w:gz", compresslevel=6) as tar:
-                        tar.add(storage_path, arcname="uploads")
-                    tmp_gz.replace(uploads_gz)
+                        tar.add(storage_path, arcname=".")
+                    tmp_gz.replace(_uploads_archive(dest_root, ts))
+                    # Shared archive of older versions, now superseded
+                    (dest_root / "uploads.tar.gz").unlink(missing_ok=True)
                 finally:
                     tmp_gz.unlink(missing_ok=True)
             _uploads_failed_marker(snapshot_gz).unlink(missing_ok=True)
@@ -288,8 +326,14 @@ def _rclone_sync(local_dir: Path, remote: str) -> None:
 def _prune_snapshots(dest_root: Path, protect_ts: str | None = None) -> None:
     _prune_db_snapshots(dest_root / "db", protect_ts)
     uploads_dir = dest_root / "uploads"
-    if _RSYNC_AVAILABLE and uploads_dir.exists():
-        _prune_upload_snapshots(uploads_dir, protect_ts)
+    if _RSYNC_AVAILABLE:
+        if uploads_dir.exists():
+            _prune_upload_snapshots(uploads_dir, protect_ts)
+        return
+    # Full archives, not hardlinks: keep only the newest to limit disk use
+    for old in sorted(dest_root.glob("uploads_*.tar.gz"), reverse=True)[1:]:
+        if not protect_ts or old != _uploads_archive(dest_root, protect_ts):
+            old.unlink(missing_ok=True)
 
 
 def _prune_db_snapshots(db_dir: Path, protect_ts: str | None = None) -> None:
@@ -350,15 +394,6 @@ def list_snapshots() -> list[dict]:
     if not db_dir.exists():
         return []
 
-    uploads_dir = dest_root / "uploads"
-    upload_tss = (
-        {d.name for d in uploads_dir.iterdir() if d.is_dir()}
-        if uploads_dir.exists()
-        else set()
-    )
-    # Non-rsync: single tar.gz counts as uploads for every snapshot
-    uploads_tar = (dest_root / "uploads.tar.gz").exists()
-
     meta = _load_meta(backup_dir)
 
     result = []
@@ -368,7 +403,7 @@ def list_snapshots() -> list[dict]:
             label = datetime.strptime(ts, "%Y%m%d_%H%M%S").strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
             label = ts
-        has_uploads = (ts in upload_tss or uploads_tar) and not uploads_copy_failed(f)
+        has_uploads = _uploads_copy_exists(f) and not uploads_copy_failed(f)
 
         sc = _sidecar(f)
         if sc.exists():
@@ -393,6 +428,7 @@ def list_snapshots() -> list[dict]:
     return result
 
 
+@_serialized
 def restore_snapshot(ts: str, engine) -> bool:
     """
     Restore DB and uploads from snapshot timestamp ts.
@@ -452,12 +488,45 @@ def restore_snapshot(ts: str, engine) -> bool:
                     check=True,
                 )
         else:
-            uploads_tar = dest_root / "uploads.tar.gz"
-            if uploads_tar.exists():
-                parent = Path(storage_path).parent
-                with tarfile.open(uploads_tar, "r:gz") as tar:
-                    tar.extractall(str(parent))
+            Path(storage_path).mkdir(parents=True, exist_ok=True)
+            with tarfile.open(_uploads_archive(dest_root, ts), "r:gz") as tar:
+                tar.extractall(storage_path)
     return True
+
+
+@_serialized
+def restore_with_safety_copy(ts: str, engine) -> list[str]:
+    """
+    Snapshot the current state, then restore snapshot ts.
+    Raises before changing anything if the current state could not be saved.
+    Returns warnings to show to the user.
+    """
+    # Forced, because files added directly to the storage directory are not in
+    # the database but would be deleted by the restore.
+    safety, _ = run_snapshot(protect_ts=ts, force=True)
+    if uploads_copy_failed(safety):
+        raise RuntimeError(
+            "the current uploads could not be saved first, so nothing was changed. "
+            "Check the application log."
+        )
+    warnings = []
+    if not _snapshot_intact(Path(safety)):
+        live = Path(load_settings().get("db_path") or str(DEFAULT_DB))
+        if _integrity_ok(live):
+            raise RuntimeError(
+                "the safety snapshot is corrupt, so nothing was changed. "
+                "Check the application log."
+            )
+        # A damaged live database is a reason to restore, so don't block it
+        warnings.append(
+            "The previous database was damaged, so the safety snapshot of it is too."
+        )
+    if not restore_snapshot(ts, engine):
+        warnings.append(
+            "Only the database was restored: this snapshot has no complete uploads "
+            "copy, so the current uploads were left as they are."
+        )
+    return warnings
 
 
 def is_snapshot_due() -> bool:
