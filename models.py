@@ -465,3 +465,62 @@ class RunSample(db.Model):
     sample_id = db.Column(db.Integer, db.ForeignKey("sample.id"), nullable=False)
     run = db.relationship("WorkflowRun", back_populates="run_samples")
     sample = db.relationship("Sample", back_populates="run_samples")
+
+
+# ── Trash ─────────────────────────────────────────────────────────────────────
+#
+# Trashing a record does not flag the records below it, so that restoring it
+# brings back exactly what was there. Queries use these filters to leave out
+# records with a trashed parent as well.
+
+
+def researcher_is_active():
+    """Filter: neither the researcher nor their group is in the trash."""
+    groups = db.select(ResearchGroup.id).where(ResearchGroup.trashed == False)
+    return db.and_(Researcher.trashed == False, Researcher.group_id.in_(groups))
+
+
+def project_is_active():
+    """Filter: neither the project nor anything above it is in the trash."""
+    researchers = db.select(Researcher.id).where(researcher_is_active())
+    return db.and_(Project.trashed == False, Project.researcher_id.in_(researchers))
+
+
+def _in_active_project(column):
+    return column.in_(db.select(Project.id).where(project_is_active()))
+
+
+def run_is_active():
+    """Filter: neither the run nor anything above it is in the trash."""
+    return db.and_(
+        WorkflowRun.trashed == False, _in_active_project(WorkflowRun.project_id)
+    )
+
+
+def script_is_active():
+    """Filter: neither the script nor anything above it is in the trash."""
+    return db.and_(
+        ProjectScript.trashed == False, _in_active_project(ProjectScript.project_id)
+    )
+
+
+def sample_is_active():
+    """Filter: the project of the sample is not in the trash, nor its parents."""
+    return _in_active_project(Sample.project_id)
+
+
+def active_files():
+    """Query: attached files of active runs."""
+    runs = db.select(WorkflowRun.id).where(run_is_active())
+    return AttachedFile.query.filter(AttachedFile.workflow_run_id.in_(runs))
+
+
+def active_scripts():
+    """Query: active scripts."""
+    return ProjectScript.query.filter(script_is_active())
+
+
+def active_script_outputs():
+    """Query: output files of active scripts."""
+    scripts = db.select(ProjectScript.id).where(script_is_active())
+    return ScriptOutputFile.query.filter(ScriptOutputFile.script_id.in_(scripts))

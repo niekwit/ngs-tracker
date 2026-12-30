@@ -210,7 +210,7 @@ def set_logo_path(path: str) -> None:
 
 
 # Known top-level subdirectories under storage_path
-_STORAGE_SUBDIRS = {"runs", "samples", "scripts", "outputs"}
+_STORAGE_SUBDIRS = {"projects", "runs", "samples", "scripts", "outputs"}
 
 
 def resolve_stored_path(stored_path: str) -> Path:
@@ -218,9 +218,11 @@ def resolve_stored_path(stored_path: str) -> Path:
 
     When the database is shared via Dropbox (or similar) across machines with
     different mount points, stored_path may contain an absolute prefix that
-    doesn't exist here.  Strategy: find the first path component that matches
-    a known storage subdirectory (runs/, samples/, scripts/, outputs/) and
-    re-anchor everything from there under the current storage root.
+    doesn't exist here.  Strategy: find the path components that match a known
+    storage subdirectory (projects/, runs/, samples/, scripts/, outputs/) and
+    re-anchor everything from there under the current storage root. The first
+    one that gives an existing file is used, as the prefix can contain a
+    directory of the same name.
 
     Also tries keeping one extra parent component before the anchor to handle
     the case where one machine configured an intermediate subdirectory (e.g.
@@ -242,7 +244,6 @@ def resolve_stored_path(stored_path: str) -> Path:
                 candidate2 = root / Path(*parts[i - 1 :])
                 if candidate2.exists():
                     return candidate2
-            break
     return p
 
 

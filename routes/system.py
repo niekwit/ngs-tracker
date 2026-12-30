@@ -33,6 +33,11 @@ from models import (
     Sample,
     WorkflowRun,
     db,
+    project_is_active,
+    researcher_is_active,
+    run_is_active,
+    sample_is_active,
+    script_is_active,
 )
 
 
@@ -265,15 +270,15 @@ def register(app):
                 ResearchGroup.name.ilike(like) | ResearchGroup.description.ilike(like),
             ).all(),
             "researchers": Researcher.query.filter(
-                Researcher.trashed == False,
+                researcher_is_active(),
                 Researcher.name.ilike(like) | Researcher.email.ilike(like),
             ).all(),
             "projects": Project.query.filter(
-                Project.trashed == False,
+                project_is_active(),
                 Project.name.ilike(like) | Project.description.ilike(like),
             ).all(),
             "runs": WorkflowRun.query.filter(
-                WorkflowRun.trashed == False,
+                run_is_active(),
                 WorkflowRun.workflow_name.ilike(like)
                 | WorkflowRun.description.ilike(like)
                 | WorkflowRun.tags.ilike(like)
@@ -282,11 +287,12 @@ def register(app):
             .order_by(WorkflowRun.run_date.desc())
             .all(),
             "scripts": ProjectScript.query.filter(
-                ProjectScript.trashed == False,
+                script_is_active(),
                 ProjectScript.original_filename.ilike(like)
                 | ProjectScript.description.ilike(like),
             ).all(),
             "samples": Sample.query.filter(
+                sample_is_active(),
                 Sample.name.ilike(like) | Sample.description.ilike(like),
             ).all(),
         }

@@ -6,7 +6,7 @@ The dashboard (`/`) is the home page. It provides a live overview of the entire 
 
 ### Stats row
 
-Five summary cards at the top show total counts for Groups, Researchers, Projects, Runs, and Files. The **Files** card also shows the total disk usage of all stored files as a subtitle. Clicking the **Files** card opens a pie chart broken down by file type — including Config, QC, Results, Sample Info, Other, Scripts, and Script Outputs. Categories with a count of zero are omitted from the chart.
+Five summary cards at the top show total counts for Groups, Researchers, Projects, Runs, and Files. The **Files** card also shows the total disk usage of these files as a subtitle. Files of trashed records are not counted, although they stay on disk until they are permanently deleted. Clicking the **Files** card opens a pie chart broken down by file type — including Config, QC, Results, Sample Info, Other, Scripts, and Script Outputs. Categories with a count of zero are omitted from the chart.
 
 ### Groups panel
 
@@ -68,10 +68,12 @@ Results are grouped by type and link directly to each record.
 
 Clicking **Delete** on any record moves it to the trash rather than permanently removing it. Access the trash via the **Trash** link in the sidebar.
 
+Everything below a trashed record is hidden with it: the runs, scripts and samples of a trashed project, for example, no longer show up in lists, search, statistics, backup reminders or the REST API. They are not listed separately in the trash, and come back when the record is restored.
+
 From the trash you can:
 
 - **Restore** — return the record to its normal location
-- **Delete** — permanently remove the record and all its associated files from disk
+- **Delete** — permanently remove the record, everything below it, and all associated files from disk (attached files, sample sheets, scripts with their older versions, and script outputs)
 - **Empty Trash** — permanently remove everything in the trash at once
 
 ```{warning}

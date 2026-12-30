@@ -1,7 +1,7 @@
 from flask import flash, redirect, render_template, request, url_for
 
 from config import db_log
-from helpers import _delete_group_files, _format_file_size, _project_disk_bytes
+from helpers import _format_file_size, _project_disk_bytes
 from models import ResearchGroup, db
 
 

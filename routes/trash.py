@@ -1,7 +1,7 @@
 from flask import abort, flash, redirect, render_template, url_for
 
 from config import db_log
-from helpers import _delete_file, _delete_group_files, _delete_run_files
+from helpers import _delete_file, _project_files, _run_files, _script_files
 from models import Project, ProjectScript, ResearchGroup, Researcher, WorkflowRun, db
 
 _TRASH_MODELS = {
@@ -23,32 +23,40 @@ def _trash_label(type_key: str, record) -> str:
     return str(record.id)
 
 
-def _trash_hard_delete(type_key: str, record) -> None:
+def _stored_files(type_key: str, record) -> list[str]:
+    """Stored paths of all files that belong to a record and those below it."""
     if type_key == "group":
-        _delete_group_files(record)
-    elif type_key == "researcher":
-        for p in record.projects:
-            for run in p.workflow_runs:
-                _delete_run_files(run)
-            for script in p.scripts:
-                _delete_file(script.stored_path)
-                for out in script.output_files:
-                    _delete_file(out.stored_path)
-    elif type_key == "project":
-        for run in record.workflow_runs:
-            _delete_run_files(run)
-        for script in record.scripts:
-            _delete_file(script.stored_path)
-            for out in script.output_files:
-                _delete_file(out.stored_path)
-    elif type_key == "run":
-        _delete_run_files(record)
-    elif type_key == "script":
-        for out in record.output_files:
-            _delete_file(out.stored_path)
-        _delete_file(record.stored_path)
+        return [p for r in record.researchers for p in _stored_files("researcher", r)]
+    if type_key == "researcher":
+        return [path for p in record.projects for path in _project_files(p)]
+    if type_key == "project":
+        return _project_files(record)
+    if type_key == "run":
+        return _run_files(record)
+    return _script_files(record)
+
+
+def _trash_hard_delete(type_key: str, record) -> None:
+    paths = _stored_files(type_key, record)
     db.session.delete(record)
     db.session.commit()
+    # Only once the records are gone, so that a failure leaves no broken links
+    for path in paths:
+        _delete_file(path)
+
+
+def _trashed_parent(type_key: str, record) -> str:
+    """The name of a trashed record above this one, or an empty string."""
+    parents = []
+    if type_key in ("run", "script"):
+        record = record.project
+        parents.append(record)
+    if type_key in ("run", "script", "project"):
+        record = record.researcher
+        parents.append(record)
+    if type_key != "group":
+        parents.append(record.group)
+    return next((p.name for p in parents if p.trashed), "")
 
 
 def register(app):
@@ -84,6 +92,11 @@ def register(app):
         db.session.commit()
         db_log("RESTORE", model.__name__, id, _trash_label(type, record))
         flash("Record restored.", "success")
+        if parent := _trashed_parent(type, record):
+            flash(
+                f'It stays hidden until "{parent}" is restored from the trash too.',
+                "warning",
+            )
         return redirect(url_for("trash"))
 
     @app.route("/trash/<type>/<int:id>/delete", methods=["POST"])

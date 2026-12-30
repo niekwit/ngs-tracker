@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from models import AttachedFile, Project, Researcher, WorkflowRun, db
+from models import AttachedFile, Project, Researcher, WorkflowRun, db, run_is_active
 
 CUTOFF_COLUMNS = ("score", "p-value", "fdr")
 DEFAULT_CUTOFF_COLUMN = "fdr"
@@ -156,9 +156,7 @@ def _group_comparisons(run: WorkflowRun) -> list[dict]:
             AttachedFile.file_type == "mageck_results",
             AttachedFile.parsed_config.isnot(None),
             WorkflowRun.id != run.id,
-            WorkflowRun.trashed == False,
-            Project.trashed == False,
-            Researcher.trashed == False,
+            run_is_active(),
             Researcher.group_id == group_id,
         )
         .order_by(WorkflowRun.run_date.desc(), AttachedFile.id)
