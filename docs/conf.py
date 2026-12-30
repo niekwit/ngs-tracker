@@ -26,6 +26,8 @@ extensions = [
 ]
 
 myst_enable_extensions = ["colon_fence", "deflist"]
+# Lets links such as page.md#some-heading find their target, as on GitHub
+myst_heading_anchors = 3
 
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
 

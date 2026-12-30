@@ -12,6 +12,8 @@
 #   NGS_PORT    — port to listen on  (default: 5000)
 #   NGS_HOST    — host to bind to    (default: 127.0.0.1)
 #               Set to 0.0.0.0 to expose on the local network.
+#   NGS_PASSWORD — password for the web interface (default: none)
+#               Set this when exposing the app on a network.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

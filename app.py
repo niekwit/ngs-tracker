@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import threading
 import time
 
@@ -32,6 +33,7 @@ import routes.samples
 import routes.scripts
 import routes.system
 import routes.trash
+import security
 
 
 def create_app() -> Flask:
@@ -84,6 +86,10 @@ def inject_tag_context():
         # colors that need text-dark for readability
         "TAG_LIGHT_COLORS": {"warning", "info", "light"},
     }
+
+
+# First, so that it runs before all other request handlers
+security.register(app)
 
 
 @app.before_request
@@ -219,4 +225,6 @@ _start_backup_reminder_scheduler(app)
 if __name__ == "__main__":
     port = int(os.environ.get("NGS_PORT", 5000))
     host = os.environ.get("NGS_HOST", "127.0.0.1")
+    if warning := security.exposure_warning(host):
+        print(warning, file=sys.stderr, flush=True)
     app.run(debug=False, host=host, port=port)

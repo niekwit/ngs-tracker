@@ -20,7 +20,7 @@ GET /api/runs?api_key=<your-key>
 
 ### Getting your API key
 
-Your API key is shown on the **Settings** page (gear icon in the navbar), in the **REST API Key** section. Click the copy button to copy it to the clipboard.
+Your API key is shown on the **Settings** page (gear icon in the navbar), in the **REST API Key** section. Click the copy button to copy it to the clipboard. The key is hidden when you connect from another computer and no password is set (see [Access from other computers](installation.md#access-from-other-computers)).
 
 ### Rotating the key
 
