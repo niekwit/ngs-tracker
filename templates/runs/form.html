@@ -131,6 +131,11 @@
                   {{ wf.name }}
                 </option>
                 {% endfor %}
+                {% if run and run.workflow_name not in workflows | map(attribute='name') | list %}
+                <option value="{{ run.workflow_name }}" data-system="{{ run.workflow_system or 'other' }}" selected>
+                  {{ run.workflow_name }} (not in workflow list)
+                </option>
+                {% endif %}
               </select>
               <div id="wf-system-badge" class="mt-1"></div>
             </div>
@@ -139,16 +144,20 @@
                 <span id="tag-label">Release tag</span>
                 <span id="tag-spinner" class="spinner-border spinner-border-sm text-secondary d-none" role="status"></span>
               </label>
+              {% set recorded_tag = (run.workflow_tag if run else (prefill.workflow_tag if prefill else '')) or '' %}
+              {# data-workflow: the workflow that the preselected tag belongs to #}
               <select class="form-select" name="workflow_tag" id="workflow_tag"
-                      data-preselected="{{ run.workflow_tag if run else (prefill.workflow_tag if prefill else '') }}"
-                      disabled>
+                      data-preselected="{{ recorded_tag }}"
+                      data-workflow="{{ run.workflow_name if run else (prefill.workflow_name if prefill else '') }}"
+                      {% if not recorded_tag %}disabled{% endif %}>
                 <option value="">— select workflow first —</option>
+                {% if recorded_tag %}<option value="{{ recorded_tag }}" selected>{{ recorded_tag }}</option>{% endif %}
               </select>
               <div class="form-text" id="tag-hint"></div>
             </div>
           </div>
 
-          {% if crispr_libraries %}
+          {% if crispr_libraries or (run and run.crispr_library) %}
           <div class="mb-3" id="crispr-library-row" style="display:none;">
             <label class="form-label fw-semibold">
               CRISPR screen library
@@ -158,6 +167,9 @@
             </label>
             <select class="form-select" name="crispr_library">
               <option value="">— none / unknown —</option>
+              {% if run and run.crispr_library and run.crispr_library not in crispr_libraries | map(attribute='name') | list %}
+              <option value="{{ run.crispr_library }}" selected>{{ run.crispr_library }} (not in library list)</option>
+              {% endif %}
               {% for lib in crispr_libraries %}
               <option value="{{ lib.name }}"
                 {% if (run and run.crispr_library == lib.name) %}selected{% endif %}>
@@ -254,11 +266,7 @@
               {% set stored_path = run_backup_map.get(loc.name, '') %}
               {% set base = loc.base_path | default('') %}
               {# Strip the base_path prefix for the editable subdir field #}
-              {% if base and stored_path.startswith(base) %}
-                {% set path_val = stored_path[base | length :].lstrip('/') %}
-              {% else %}
-                {% set path_val = stored_path %}
-              {% endif %}
+              {% set path_val = backup_subpath(stored_path or '', base) %}
               <div class="d-flex align-items-center gap-2 flex-wrap">
                 <div class="form-check mb-0" style="min-width:140px;">
                   <input class="form-check-input backup-cb" type="checkbox"
@@ -279,6 +287,17 @@
                          value="{{ path_val }}"
                          placeholder="{{ 'subdirectory…' if base else 'Storage path…' }}">
                 </div>
+              </div>
+              {% endfor %}
+              {% set configured = backup_locations | map(attribute='name') | list %}
+              {% for name, path in run_backup_map.items() if name not in configured %}
+              <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" name="backup_loc"
+                       id="backup_removed_{{ loop.index }}" value="{{ name }}" checked>
+                <label class="form-check-label" for="backup_removed_{{ loop.index }}">
+                  {{ name }} <span class="text-muted small">(removed)</span>
+                  {% if path %}<span class="font-monospace text-muted small">{{ path }}</span>{% endif %}
+                </label>
               </div>
               {% endfor %}
               {% if not backup_locations %}
@@ -322,7 +341,8 @@
   function updateSystemBadge(wfName) {
     var badge = document.getElementById('wf-system-badge');
     if (!wfName) { badge.innerHTML = ''; return; }
-    var sys = WF_SYSTEMS[wfName] || 'other';
+    var opt = wfSelect.options[wfSelect.selectedIndex];
+    var sys = WF_SYSTEMS[wfName] || (opt && opt.dataset.system) || 'other';
     var meta = SYSTEM_META[sys] || SYSTEM_META['other'];
     badge.innerHTML = '<span class="badge rounded-pill" style="background:' + meta.color +
       '; font-size:.75rem;">' + meta.label + '</span>';
@@ -342,16 +362,56 @@
     return m ? m[1].replace(/\.git$/, '') : null;
   }
 
+  // The tag saved with this run (or template), while its workflow is selected
+  function recordedTag() {
+    return wfSelect.value === tagSelect.dataset.workflow
+      ? (tagSelect.dataset.preselected || '') : '';
+  }
+
+  function _addOption(value, text, selected) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = text;
+    opt.selected = selected;
+    tagSelect.appendChild(opt);
+  }
+
+  // Replace the list by a message, but never drop the recorded tag: saving
+  // the form while the list is loading or unavailable must not clear it.
+  // Unless told otherwise, what is selected now stays selected.
+  function _showMessage(text, disable, selected = tagSelect.value) {
+    const recorded = recordedTag();
+    tagSelect.innerHTML = '';
+    _addOption('', text, true);
+    if (recorded) _addOption(recorded, recorded, recorded === selected);
+    tagSelect.disabled = disable && !recorded;
+  }
+
+  // Add the recorded tag if the fetched list does not have it
+  function _keepRecorded(selected) {
+    const recorded = recordedTag();
+    if (recorded && !Array.from(tagSelect.options).some(o => o.value === recorded)) {
+      _addOption(recorded, `${recorded} (not in list)`, recorded === selected);
+    }
+  }
+
+  // Returns a function that tells if this is still the latest fetch: the
+  // result for a workflow that is no longer selected must be ignored.
+  let latestFetch = 0;
   function _startTagFetch() {
+    const thisFetch = ++latestFetch;
     const tagLabel = document.getElementById('tag-label');
-    tagSelect.disabled = true;
-    tagSelect.innerHTML = '<option value="">Loading…</option>';
+    _showMessage('Loading…', true, recordedTag());
     spinner.classList.remove('d-none');
     hint.textContent = '';
     tagLabel.textContent = 'Release tag';
+    return () => thisFetch === latestFetch;
   }
 
-  function _populateTags(items, preselected) {
+  // Both keep the current selection: the recorded tag, unless the user
+  // cleared it while the list was loading.
+  function _populateTags(items) {
+    const preselected = tagSelect.value;
     const tagLabel = document.getElementById('tag-label');
     tagSelect.innerHTML = '<option value="">— select tag —</option>';
     items.forEach(tag => {
@@ -361,11 +421,13 @@
       if (tag === preselected) opt.selected = true;
       tagSelect.appendChild(opt);
     });
+    _keepRecorded(preselected);
     tagSelect.disabled = false;
     spinner.classList.add('d-none');
   }
 
-  function _populateCommits(commits, preselected, hint_text) {
+  function _populateCommits(commits, hint_text) {
+    const preselected = tagSelect.value;
     const tagLabel = document.getElementById('tag-label');
     tagLabel.textContent = 'Latest commit';
     hint.textContent = hint_text;
@@ -375,49 +437,49 @@
       const date = (c.date || c.commit?.author?.date || '').substring(0, 10);
       const subject = (c.subject || c.commit?.message?.split('\n')[0] || '').substring(0, 72);
       const opt = document.createElement('option');
-      opt.value = sha;
+      const isPreselected = preselected && sha === preselected.substring(0, 7);
+      // Keep a recorded full-length SHA as it is
+      opt.value = isPreselected ? preselected : sha;
       opt.textContent = `${sha}  ${date}  ${subject}`;
-      if (preselected && sha === preselected.substring(0, 7)) opt.selected = true;
+      if (isPreselected) opt.selected = true;
       tagSelect.appendChild(opt);
     });
+    _keepRecorded(preselected);
     tagSelect.disabled = false;
     spinner.classList.add('d-none');
   }
 
   async function fetchLocalTags(wfName) {
-    _startTagFetch();
-    const preselected = tagSelect.dataset.preselected || '';
+    const isLatest = _startTagFetch();
     try {
       const resp = await fetch(`/workflows/${encodeURIComponent(wfName)}/tags`);
       const data = await resp.json();
+      if (!isLatest()) return;
       if (data.error) {
-        tagSelect.innerHTML = `<option value="">Error: ${data.error}</option>`;
-        tagSelect.disabled = false;
+        _showMessage(`Error: ${data.error}`, false);
         spinner.classList.add('d-none');
         return;
       }
       if (data.type === 'tags') {
-        _populateTags(data.items, preselected);
+        _populateTags(data.items);
       } else {
-        _populateCommits(data.items, preselected, 'No tags found — showing 10 latest commits.');
+        _populateCommits(data.items, 'No tags found — showing 10 latest commits.');
       }
     } catch (e) {
-      tagSelect.innerHTML = '<option value="">Could not read local repo</option>';
-      tagSelect.disabled = false;
+      if (!isLatest()) return;
+      _showMessage('Could not read local repo', false);
       spinner.classList.add('d-none');
     }
   }
 
   async function fetchTags(repoUrl) {
-    _startTagFetch();
+    const isLatest = _startTagFetch();
 
-    const preselected = tagSelect.dataset.preselected || '';
     const repo = repoFromUrl(repoUrl);
 
     if (!repo) {
-      tagSelect.innerHTML = '<option value="">Invalid repo URL</option>';
+      _showMessage('Invalid repo URL', false);
       hint.textContent = 'Could not parse GitHub URL for this workflow.';
-      tagSelect.disabled = false;
       spinner.classList.add('d-none');
       return;
     }
@@ -447,26 +509,26 @@
         );
         if (commitResp.ok) {
           const commits = await commitResp.json();
+          if (!isLatest()) return;
           if (commits.length > 0) {
             _populateCommits(
               commits.map(c => ({sha: c.sha, date: c.commit.author.date, subject: c.commit.message.split('\n')[0]})),
-              preselected,
               'No releases found — showing 5 latest commits.'
             );
             return;
           }
         }
-        tagSelect.innerHTML = '<option value="">— no releases or commits found —</option>';
+        if (!isLatest()) return;
+        _showMessage('— no releases or commits found —', false);
         hint.textContent = 'Could not find releases or commits for this workflow.';
-        tagSelect.disabled = false;
         spinner.classList.add('d-none');
-      } else {
-        _populateTags(items, preselected);
+      } else if (isLatest()) {
+        _populateTags(items);
       }
     } catch (e) {
-      tagSelect.innerHTML = '<option value="">Could not fetch tags</option>';
+      if (!isLatest()) return;
+      _showMessage('Could not fetch tags', false);
       hint.textContent = 'Check your internet connection.';
-      tagSelect.disabled = false;
       spinner.classList.add('d-none');
     }
   }
@@ -480,8 +542,9 @@
     } else if (url) {
       fetchTags(url);
     } else {
-      tagSelect.innerHTML = '<option value="">— select workflow first —</option>';
-      tagSelect.disabled = true;
+      latestFetch++;  // ignore a fetch that is still running
+      _showMessage('— select workflow first —', true, recordedTag());
+      spinner.classList.add('d-none');
       hint.textContent = '';
     }
   }
@@ -616,8 +679,12 @@ document.getElementById('new-tag-input').addEventListener('keydown', function(e)
     if (data.workflow) {
       var wfSel = document.getElementById('workflow_name');
       var tagSel = document.getElementById('workflow_tag');
-      // Store version so _populateTags picks it up via data-preselected
-      if (data.version) tagSel.dataset.preselected = data.version;
+      // Store the version as the recorded tag of this workflow, so that it
+      // gets selected, or added if it is not in the list
+      if (data.version) {
+        tagSel.dataset.preselected = data.version;
+        tagSel.dataset.workflow = data.workflow;
+      }
       wfSel.value = data.workflow;
       wfSel.dispatchEvent(new Event('change'));  // triggers tag fetch + library row
     }
