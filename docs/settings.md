@@ -198,7 +198,7 @@ The **Restore Snapshot** table in Settings lists all available snapshots, newest
 Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
 
-If the current uploads cannot be saved in the safety snapshot, or the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database itself is damaged, the restore goes ahead with a warning. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
+If the current uploads cannot be saved in the safety snapshot, or the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database is damaged but can still be read, the restore goes ahead with a warning. If it cannot be read at all, restoring from Settings fails. In that case, stop NGS Tracker, move the damaged database file aside, and decompress a snapshot in its place: `gunzip -c ngs_tracker_YYYYMMDD_HHMMSS.db.gz > ngs_tracker.db`. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
 
 The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 

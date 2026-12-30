@@ -210,17 +210,44 @@ def main() -> int:
         backup.run_snapshot()
         check("next snapshot prunes back to the limit", len(snaps()) == 3)
 
-        (storage / "manual.txt").write_text("added outside the app")
+        manual = storage / "manual.txt"
+        manual.write_text("added outside the app")
         forced, _ = backup.run_snapshot(force=True)
         check("forced snapshot ignores the unchanged database", forced)
         backup.restore_snapshot(ts_of(snaps()[0]), mock.Mock())
+        manual.unlink(missing_ok=True)
         backup.restore_snapshot(ts_of(forced), mock.Mock())
-        check("it keeps files added directly", (storage / "manual.txt").exists())
+        check(
+            "it keeps files added directly",
+            manual.exists() and manual.read_text() == "added outside the app",
+        )
 
         backup.run_snapshot()
         with mock.patch.object(backup, "get_snapshot_keep", lambda: 1):
             skipped = backup.run_snapshot()[0] is None
         check("skipped check applies a lower keep limit", skipped and len(snaps()) == 1)
+
+        print("\nEdge cases...\n")
+        execute("INSERT INTO u VALUES ('a' || char(0) || 'b')")
+        backup.run_snapshot()
+        execute("UPDATE u SET w = 'a' || char(0) || 'c'")
+        check("edit after a NUL character is noticed", backup.run_snapshot()[0])
+        execute("UPDATE u SET w = CAST(w AS BLOB)")
+        check("change of value type is noticed", backup.run_snapshot()[0])
+
+        # Same second, then a clock that moved back a day
+        newest = datetime.strptime(ts_of(snaps()[-1]), "%Y%m%d_%H%M%S")
+        kept = []
+        with mock.patch.object(backup, "get_snapshot_keep", lambda: 1):
+            for days in (0, 0, 0, 1):
+                clock = mock.Mock(wraps=datetime)
+                clock.now = lambda days=days: newest - timedelta(days=days)
+                execute("INSERT INTO t VALUES (0)")
+                with mock.patch.object(backup, "datetime", clock):
+                    path, _ = backup.run_snapshot()
+                kept.append(Path(path).exists())
+        check("new snapshots are never pruned as the oldest", all(kept))
+        execute("DELETE FROM t WHERE v = 0")
 
         print("\nOverlapping and unsafe restores...\n")
         execute("INSERT INTO t VALUES (9)")

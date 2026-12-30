@@ -113,10 +113,22 @@ def _db_content_hash(db_path: Path) -> str:
     """
     h = hashlib.sha256()
     conn = sqlite3.connect(str(db_path))
+    # Tag text, to tell it from blobs. Not iterdump(): it cuts text at NULs.
+    conn.text_factory = lambda raw: ("text", raw)
     try:
-        for statement in conn.iterdump():
-            h.update(statement.encode("utf-8", "surrogatepass"))
-            h.update(b"\n")
+        for row in conn.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+        ):
+            h.update(repr(row).encode() + b"\n")
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+        ).fetchall()
+        for ((_, raw_name),) in tables:
+            name = raw_name.decode()
+            h.update(f"table {name!r}\n".encode())
+            quoted = name.replace('"', '""')
+            for row in conn.execute(f'SELECT * FROM "{quoted}"'):
+                h.update(repr(row).encode() + b"\n")
     finally:
         conn.close()
     return h.hexdigest()
@@ -173,6 +185,23 @@ def _verify_and_store(gz_path: Path) -> bool:
     return ok
 
 
+def _next_timestamp(db_dir: Path) -> str:
+    """Current time, or just after the newest snapshot if that is later.
+
+    Snapshots are ordered by name, so one made within the same second, or after
+    the clock moved back, would otherwise overwrite another or be pruned at once.
+    """
+    now = datetime.now()
+    for path in sorted(db_dir.glob("ngs_tracker_*.db.gz"), reverse=True):
+        try:
+            newest = datetime.strptime(path.name, "ngs_tracker_%Y%m%d_%H%M%S.db.gz")
+        except ValueError:
+            continue
+        now = max(now, newest + timedelta(seconds=1))
+        break
+    return now.strftime("%Y%m%d_%H%M%S")
+
+
 @_serialized
 def run_snapshot(
     protect_ts: str | None = None, force: bool = False
@@ -201,11 +230,7 @@ def run_snapshot(
     db_dir = dest_root / "db"
     db_dir.mkdir(parents=True, exist_ok=True)
 
-    # Never reuse the name of a snapshot made within the same second
-    started = datetime.now()
-    while (db_dir / f"ngs_tracker_{started:%Y%m%d_%H%M%S}.db.gz").exists():
-        started += timedelta(seconds=1)
-    ts = started.strftime("%Y%m%d_%H%M%S")
+    ts = _next_timestamp(db_dir)
 
     # DB snapshot — SQLite online backup API + gzip
     tmp_db = db_dir / f"ngs_tracker_{ts}.db"
