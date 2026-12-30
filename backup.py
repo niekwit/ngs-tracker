@@ -43,6 +43,19 @@ def _uploads_failed_marker(gz_path: Path) -> Path:
     return Path(str(gz_path) + ".uploads_failed")
 
 
+def uploads_copy_failed(snapshot_path: str | Path) -> bool:
+    """True if the uploads copy belonging to this DB snapshot failed."""
+    return _uploads_failed_marker(Path(snapshot_path)).exists()
+
+
+def _uploads_copy_exists(gz_path: Path) -> bool:
+    dest_root = gz_path.parent.parent
+    if _RSYNC_AVAILABLE:
+        ts = gz_path.name.replace("ngs_tracker_", "").replace(".db.gz", "")
+        return (dest_root / "uploads" / ts).is_dir()
+    return (dest_root / "uploads.tar.gz").exists()
+
+
 def _db_content_hash(db_path: Path) -> str:
     """Hash the logical content (schema + rows) of a SQLite database.
 
@@ -60,17 +73,23 @@ def _db_content_hash(db_path: Path) -> str:
     return h.hexdigest()
 
 
-def _matches_latest_snapshot(new_db: Path, db_dir: Path) -> bool:
+def _matches_latest_snapshot(new_db: Path, db_dir: Path, storage_path: str) -> bool:
     """True if new_db has the same content as the newest, intact snapshot.
 
     Any doubt about the newest snapshot (corrupt, unreadable, or its uploads
-    copy failed) returns False, so that a fresh snapshot is written.
+    copy failed or is missing) returns False, so that a fresh one is written.
     """
     existing = sorted(db_dir.glob("ngs_tracker_*.db.gz"), reverse=True)
     if not existing:
         return False
     latest = existing[0]
-    if _uploads_failed_marker(latest).exists():
+    if uploads_copy_failed(latest):
+        return False
+    if (
+        storage_path
+        and Path(storage_path).exists()
+        and not _uploads_copy_exists(latest)
+    ):
         return False
 
     tmp = db_dir / f"_compare_{latest.name}.tmp.db"
@@ -80,6 +99,13 @@ def _matches_latest_snapshot(new_db: Path, db_dir: Path) -> bool:
             return False
         with gzip.open(latest, "rb") as f_in, open(tmp, "wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
+        conn = sqlite3.connect(str(tmp))
+        try:
+            result = conn.execute("PRAGMA integrity_check").fetchone()
+        finally:
+            conn.close()
+        if not result or result[0] != "ok":
+            return False
         return _db_content_hash(tmp) == _db_content_hash(new_db)
     except Exception as exc:
         _log.warning("Could not compare with snapshot %s: %s", latest.name, exc)
@@ -150,7 +176,7 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
     src.close()
     dst.close()
 
-    if _matches_latest_snapshot(tmp_db, db_dir):
+    if _matches_latest_snapshot(tmp_db, db_dir, storage_path):
         tmp_db.unlink()
         _log.info("Database unchanged since the last snapshot; skipping.")
         # Still sync, so an earlier failed sync is retried
@@ -175,8 +201,14 @@ def run_snapshot(protect_ts: str | None = None) -> tuple[str | None, str | None]
                 _rsync_uploads(storage_path, dest_root, ts)
             else:
                 uploads_gz = dest_root / "uploads.tar.gz"
-                with tarfile.open(uploads_gz, "w:gz", compresslevel=6) as tar:
-                    tar.add(storage_path, arcname="uploads")
+                # Replace the shared archive only once the new one is complete
+                tmp_gz = dest_root / "_uploads.tmp.tar.gz"
+                try:
+                    with tarfile.open(tmp_gz, "w:gz", compresslevel=6) as tar:
+                        tar.add(storage_path, arcname="uploads")
+                    tmp_gz.replace(uploads_gz)
+                finally:
+                    tmp_gz.unlink(missing_ok=True)
         except Exception as exc:
             _log.warning("Uploads backup failed (DB snapshot still saved): %s", exc)
             # Ensures the next run retries, even if the database is unchanged
@@ -325,7 +357,7 @@ def list_snapshots() -> list[dict]:
             label = datetime.strptime(ts, "%Y%m%d_%H%M%S").strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
             label = ts
-        has_uploads = ts in upload_tss or uploads_tar
+        has_uploads = (ts in upload_tss or uploads_tar) and not uploads_copy_failed(f)
 
         sc = _sidecar(f)
         if sc.exists():
@@ -350,11 +382,13 @@ def list_snapshots() -> list[dict]:
     return result
 
 
-def restore_snapshot(ts: str, engine) -> None:
+def restore_snapshot(ts: str, engine) -> bool:
     """
     Restore DB and uploads from snapshot timestamp ts.
     engine is the SQLAlchemy engine (db.engine) — its pool is disposed
     before the DB file is overwritten.
+    Returns False if uploads were left as they are because the snapshot's
+    uploads copy failed: restoring a partial copy would delete live files.
     """
     backup_dir = get_snapshot_backup_dir()
     if not backup_dir:
@@ -384,6 +418,10 @@ def restore_snapshot(ts: str, engine) -> None:
     finally:
         tmp.unlink(missing_ok=True)
 
+    if uploads_copy_failed(snap_gz):
+        _log.warning("Uploads copy of snapshot %s failed; uploads not restored", ts)
+        return False
+
     # Restore uploads
     if storage_path:
         if _RSYNC_AVAILABLE:
@@ -406,6 +444,7 @@ def restore_snapshot(ts: str, engine) -> None:
                 parent = Path(storage_path).parent
                 with tarfile.open(uploads_tar, "r:gz") as tar:
                     tar.extractall(str(parent))
+    return True
 
 
 def is_snapshot_due() -> bool:

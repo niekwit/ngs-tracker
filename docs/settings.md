@@ -115,7 +115,7 @@ Before writing a snapshot, NGS Tracker compares the content of the database with
 
 - Uploads are covered by the same check, because every file uploaded or deleted through NGS Tracker is also recorded in the database. Files edited directly in the storage directory do not trigger a snapshot on their own.
 - Skipped checks do not send a Slack message or add an audit log entry. The one exception is a failed rclone sync, which is still reported to Slack.
-- A new snapshot is always made if the newest one is corrupt or its uploads copy failed.
+- A new snapshot is always made if the newest one is corrupt, or if its uploads copy failed or is missing.
 
 ### Cloud backup via rclone
 
@@ -196,6 +196,8 @@ The **Restore Snapshot** table in Settings lists all available snapshots, newest
 ```{warning}
 Restoring overwrites the live database and uploads. The current state is always in a snapshot first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
+
+If the current uploads cannot be saved in the safety snapshot, the restore is cancelled and nothing is changed. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
 
 The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next snapshot is made.
 

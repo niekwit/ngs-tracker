@@ -6,6 +6,8 @@ Uses temporary directories and stubbed settings — never touches
 ngs_tracker.db or ~/.ngs-tracker/settings.json.
 """
 
+import gzip
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -27,7 +29,7 @@ def check(label: str, condition: bool) -> None:
         failed.append(label)
 
 
-class FakeClock:
+class FakeClock(datetime):
     """Advances one minute per call, so each snapshot gets its own timestamp."""
 
     current = datetime(2026, 1, 1)
@@ -115,6 +117,48 @@ def main() -> int:
             backup.run_snapshot()
         check("failed uploads copy is retried", backup.run_snapshot()[0])
         check("then skipped once it succeeds", backup.run_snapshot()[0] is None)
+
+        marked = snaps()[-2]
+        listed = {s["ts"]: s for s in backup.list_snapshots()}
+        check(
+            "failed uploads copy is not listed as available",
+            backup.uploads_copy_failed(marked)
+            and not listed[ts_of(marked)]["has_uploads"],
+        )
+        (storage / "live.txt").write_text("live")
+        check(
+            "restoring it leaves live uploads alone",
+            backup.restore_snapshot(ts_of(marked), mock.Mock()) is False
+            and (storage / "live.txt").exists(),
+        )
+
+        if backup._RSYNC_AVAILABLE:
+            shutil.rmtree(dest / "uploads" / ts_of(snaps()[-1]))
+        else:
+            (dest / "uploads.tar.gz").unlink()
+        check("missing uploads copy is replaced", backup.run_snapshot()[0])
+
+        # Damage an index without changing any rows, with a matching checksum
+        execute("CREATE INDEX idx ON t (v)")
+        latest, _ = backup.run_snapshot()
+        bad = tmp / "bad.db"
+        bad.write_bytes(gzip.decompress(Path(latest).read_bytes()))
+        conn = sqlite3.connect(bad)
+        page = conn.execute(
+            "SELECT rootpage FROM sqlite_master WHERE name = 'idx'"
+        ).fetchone()[0]
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+        conn.close()
+        data = bytearray(bad.read_bytes())
+        data[(page - 1) * size + 3 : (page - 1) * size + 5] = b"\0\0"  # no cells
+        bad.write_bytes(data)
+        check(
+            "damaged index leaves the content hash equal",
+            backup._db_content_hash(bad) == backup._db_content_hash(live),
+        )
+        Path(latest).write_bytes(gzip.compress(bytes(data)))
+        backup._sidecar(Path(latest)).write_text(backup._sha256(Path(latest)))
+        check("snapshot failing integrity_check is replaced", backup.run_snapshot()[0])
 
         print("\nPruning and restore...\n")
         check("pruned to the keep limit", len(snaps()) == 3)

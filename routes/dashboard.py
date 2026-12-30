@@ -380,7 +380,7 @@ def register(app):
                 return redirect(url_for("setup") + "#snapshot-backup")
 
             if action == "restore_snapshot":
-                from backup import restore_snapshot, run_snapshot
+                from backup import restore_snapshot, run_snapshot, uploads_copy_failed
                 from models import db
 
                 ts = request.form.get("snapshot_ts", "").strip()
@@ -391,12 +391,17 @@ def register(app):
                     # Safety copy before overwriting; rclone result ignored here.
                     # protect_ts stops pruning from deleting the restore target.
                     safety_path, _ = run_snapshot(protect_ts=ts)
+                    if safety_path and uploads_copy_failed(safety_path):
+                        raise RuntimeError(
+                            "the current uploads could not be saved first, so nothing "
+                            "was changed. Check the application log."
+                        )
                     safety_note = (
                         "A safety snapshot of the previous state was saved first."
                         if safety_path
                         else "The previous state was already saved in the latest snapshot."
                     )
-                    restore_snapshot(ts, db.engine)
+                    uploads_restored = restore_snapshot(ts, db.engine)
                     db_log(
                         "UPDATE",
                         "Snapshot",
@@ -407,6 +412,11 @@ def register(app):
                         f"Restored to snapshot {ts}. {safety_note}",
                         "success",
                     )
+                    if not uploads_restored:
+                        flash(
+                            "Only the database was restored: this snapshot has no complete uploads copy, so the current uploads were left as they are.",
+                            "warning",
+                        )
                 except Exception as e:
                     flash(f"Restore failed: {e}", "danger")
                 return redirect(url_for("setup"))
