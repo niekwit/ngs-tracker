@@ -179,9 +179,11 @@ The path is shown on the run detail page in the Backup Status card and is includ
 
 Saving the edit form changes only the fields you changed. Values that can no longer be chosen from a list stay selected and are marked as not in the list:
 
-- a release tag or commit that is missing from the fetched list, or when the list could not be loaded
+- a release tag or commit that is missing from the fetched list
 - a workflow that is no longer in the workflow list
 - a CRISPR library that is no longer in the library list
+
+If the list of tags cannot be loaded, the recorded tag also stays selected, without this mark.
 
 The form shows the run date without its time. The time of day is kept unless you change the date.
 
