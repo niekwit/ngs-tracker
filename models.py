@@ -507,3 +507,20 @@ def script_is_active():
 def sample_is_active():
     """Filter: the project of the sample is not in the trash, nor its parents."""
     return _in_active_project(Sample.project_id)
+
+
+def active_files():
+    """Query: attached files of active runs."""
+    runs = db.select(WorkflowRun.id).where(run_is_active())
+    return AttachedFile.query.filter(AttachedFile.workflow_run_id.in_(runs))
+
+
+def active_scripts():
+    """Query: active scripts."""
+    return ProjectScript.query.filter(script_is_active())
+
+
+def active_script_outputs():
+    """Query: output files of active scripts."""
+    scripts = db.select(ProjectScript.id).where(script_is_active())
+    return ScriptOutputFile.query.filter(ScriptOutputFile.script_id.in_(scripts))

@@ -6,7 +6,7 @@ The dashboard (`/`) is the home page. It provides a live overview of the entire 
 
 ### Stats row
 
-Five summary cards at the top show total counts for Groups, Researchers, Projects, Runs, and Files. The **Files** card also shows the total disk usage of all stored files as a subtitle. Clicking the **Files** card opens a pie chart broken down by file type — including Config, QC, Results, Sample Info, Other, Scripts, and Script Outputs. Categories with a count of zero are omitted from the chart.
+Five summary cards at the top show total counts for Groups, Researchers, Projects, Runs, and Files. The **Files** card also shows the total disk usage of these files as a subtitle. Files of trashed records are not counted, although they stay on disk until they are permanently deleted. Clicking the **Files** card opens a pie chart broken down by file type — including Config, QC, Results, Sample Info, Other, Scripts, and Script Outputs. Categories with a count of zero are omitted from the chart.
 
 ### Groups panel
 

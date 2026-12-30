@@ -9,7 +9,17 @@ import requests
 import yaml
 
 from config import SETTINGS_DIR, db_log, resolve_stored_path
-from models import AttachedFile, ProjectScript, RunSample, Sample, ScriptOutputFile, WorkflowRun, db
+from models import (
+    AttachedFile,
+    ProjectScript,
+    RunSample,
+    Sample,
+    WorkflowRun,
+    db,
+    active_files,
+    active_script_outputs,
+    active_scripts,
+)
 
 _JOURNAL_CACHE = SETTINGS_DIR / "journal_cache.json"
 _CROSSREF_UA = "NGS-Tracker/1.0 (mailto:nw416@cam.ac.uk)"
@@ -606,9 +616,10 @@ def _project_disk_bytes(project) -> int:
 
 
 def _total_file_size() -> int:
+    """Disk usage of the files of all records that are not in the trash."""
     total = 0
-    for model in (AttachedFile, ProjectScript, ScriptOutputFile):
-        for row in model.query.all():
+    for query in (active_files(), active_scripts(), active_script_outputs()):
+        for row in query.all():
             try:
                 total += Path(row.stored_path).stat().st_size
             except OSError:

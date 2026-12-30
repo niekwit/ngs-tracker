@@ -45,6 +45,7 @@ def main() -> int:
 
     sys.path.insert(0, str(REPO))
     from app import app
+    from helpers import _total_file_size
     from models import Project, ResearchGroup, Researcher, Sample, WorkflowRun, db
 
     client = app.test_client()
@@ -91,16 +92,26 @@ def main() -> int:
     expected = ["needle1.py", "needle1.py", "out.txt", "results.txt", "sheet.csv"]
     check("test files are stored", files() == expected, files())
 
+    def file_size() -> int:
+        with app.app_context():
+            return _total_file_size()
+
     def visible() -> dict:
         def text(url):
             return client.get(url).get_data(as_text=True)
 
+        # Rendered by index() as JSON for the chart
+        charts = text("/")
         search = text("/search?q=needle")
         runs = text("/runs")
         return {
             "run list": "needle-run1" in runs,
             "script list": "needle1.py" in runs,
             "dashboard": "needle-run1" in text("/"),
+            "file chart (runs)": '"Results": 1' in charts,
+            "file chart (scripts)": '"Scripts": 1' in charts,
+            "file chart (outputs)": '"Script Outputs": 1' in charts,
+            "file size": file_size() > 0,
             "statistics": "needle-run1" in text("/stats"),
             "API": bool(client.get("/api/runs", headers=key).json),
             "search (runs)": "needle-run1" in search,

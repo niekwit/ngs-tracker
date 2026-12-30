@@ -55,13 +55,13 @@ from config import (
 from helpers import _format_file_size, _total_file_size
 from models import (
     FILE_TYPES,
-    AttachedFile,
     Project,
-    ProjectScript,
     ResearchGroup,
     Researcher,
-    ScriptOutputFile,
     WorkflowRun,
+    active_files,
+    active_script_outputs,
+    active_scripts,
     db,
     project_is_active,
     researcher_is_active,
@@ -84,11 +84,11 @@ def register(app):
             .all()
         )
         file_type_counts = {
-            label: AttachedFile.query.filter_by(file_type=key).count()
+            label: active_files().filter_by(file_type=key).count()
             for key, (label, _) in FILE_TYPES.items()
         }
-        file_type_counts["Scripts"] = ProjectScript.query.count()
-        file_type_counts["Script Outputs"] = ScriptOutputFile.query.count()
+        file_type_counts["Scripts"] = active_scripts().count()
+        file_type_counts["Script Outputs"] = active_script_outputs().count()
         file_type_counts = {k: v for k, v in file_type_counts.items() if v > 0}
 
         # Status breakdown + backup coverage
@@ -149,9 +149,9 @@ def register(app):
             "researchers": Researcher.query.filter(researcher_is_active()).count(),
             "projects": Project.query.filter(project_is_active()).count(),
             "runs": WorkflowRun.query.filter(run_is_active()).count(),
-            "files": AttachedFile.query.count()
-            + ProjectScript.query.count()
-            + ScriptOutputFile.query.count(),
+            "files": active_files().count()
+            + active_scripts().count()
+            + active_script_outputs().count(),
             "file_size": _format_file_size(_total_file_size()),
         }
         return render_template(
