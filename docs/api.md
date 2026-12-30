@@ -171,6 +171,7 @@ Create a new workflow run.
 | `run_date` | string | No | now | ISO 8601 datetime (e.g. `2025-06-14T09:00:00`) |
 | `created_by` | string | No | `""` | Name of the user creating the run |
 | `backups` | array of objects | No | `[]` | Backup records (see below) |
+| `runtime_seconds` | number | No | — | Total runtime in seconds |
 
 *Provide either `project_id` or `project` (name string); `project_id` takes precedence.
 
@@ -180,7 +181,7 @@ Create a new workflow run.
 {"location": "RCS", "path": "/rcs/scratch/jones/rna-seq-2025"}
 ```
 
-`location` must match one of the configured backup location names in Settings.
+`location` is required and `path` is optional. Use one of the backup location names configured in Settings: other names are accepted, but shown as `(removed)`.
 
 **Response** — the created [run object](#run-object), HTTP `201`
 
@@ -236,7 +237,8 @@ Update an existing run. Only the fields you provide are changed.
 | `notes` | string | Replaces the current notes (Markdown) |
 | `workflow_tag` | string | Replaces the current release tag |
 | `tags` | array of strings or comma-string | Replaces current tags |
-| `backups` | array of objects | Replaces current backup records |
+| `backups` | array of objects | Replaces current backup records. Each needs a `location`; `path` is optional |
+| `runtime_seconds` | number or `null` | Replaces the current runtime; `null` clears it |
 
 **Response** — the updated [run object](#run-object)
 
@@ -457,7 +459,8 @@ Returned by `POST /api/runs/<id>/files`.
   "backups": [
     {"location": "RCS", "path": "/rcs/scratch/jones/rna-seq-2025"}
   ],
-  "created_by": "alice"
+  "created_by": "alice",
+  "runtime_seconds": 5400
 }
 ```
 
@@ -637,6 +640,9 @@ enables **automatic dry-run detection**. The client checks the log for `Finished
 lines before registering. If none are found — because this was a dry-run (`-n`),
 `--containerize`, `--touch`, or any other non-executing mode — registration is silently
 skipped. No special-casing is needed in your `Snakefile`.
+
+With `status="failed"` the run is registered even if no job finished, because its first
+job may be the one that failed. It is only skipped if the log says it was a dry-run.
 :::
 
 **Attaching files to a run you created in advance**

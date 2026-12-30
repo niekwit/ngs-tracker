@@ -10,7 +10,7 @@ GET  /api/health              No auth. Returns {"status": "ok"}.
 GET  /api/runs                List runs. Optional ?status=&project_id=&researcher_id=
 GET  /api/runs/<id>           Single run.
 POST /api/runs                Create a run.
-PATCH /api/runs/<id>          Update status / notes / tags / backups.
+PATCH /api/runs/<id>          Update status / notes / tags / backups / runtime.
 POST /api/runs/<id>/files     Attach a file from disk to a run.
 POST /api/runs/<id>/samples   Link samples to a run (from sample_info or explicit list).
 GET  /api/projects            List projects.
@@ -127,6 +127,86 @@ def _file_dict(f: AttachedFile) -> dict:
     }
 
 
+# ── Validation ────────────────────────────────────────────────────────────────
+
+
+def _text(value, label: str) -> str:
+    """A text value as a string. Numbers are accepted, as YAML turns 1.2 into one."""
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise ValueError(f"{label} must be a string")
+    return str(value)
+
+
+def _run_fields(data) -> dict:
+    """Validate the fields that creating and updating a run have in common.
+
+    Returns the column values of the fields present in data.
+    Raises ValueError with a message for the client.
+    """
+    fields = {}
+    for name in ("workflow_name", "workflow_tag", "workflow_system", "created_by"):
+        if name in data:
+            fields[name] = _text(data[name], f"'{name}'").strip()
+    for name in ("description", "notes"):
+        if name in data:
+            fields[name] = _text(data[name], f"'{name}'")
+
+    if "status" in data:
+        if data["status"] not in list(RUN_STATUSES):
+            raise ValueError(
+                f"Invalid status '{data['status']}'. Choose from: {list(RUN_STATUSES)}"
+            )
+        fields["status"] = data["status"]
+
+    if "tags" in data:
+        tags = data["tags"]
+        if isinstance(tags, list):
+            fields["tags"] = ",".join(_text(t, "Each tag") for t in tags)
+        else:
+            fields["tags"] = _text(tags, "'tags'")
+
+    if "backups" in data:
+        backups = [] if data["backups"] is None else data["backups"]
+        if not isinstance(backups, list):
+            raise ValueError("'backups' must be a list of objects")
+        records = []
+        for b in backups:
+            location = b.get("location") if isinstance(b, dict) else None
+            if not isinstance(location, str) or not location.strip():
+                raise ValueError(
+                    "Each backup must be an object with a 'location' and an optional "
+                    '\'path\', e.g. {"location": "RCS", "path": "/rcs/run1"}'
+                )
+            path = _text(b.get("path"), "The 'path' of a backup")
+            records.append({"location": location.strip(), "path": path.strip()})
+        fields["backups"] = json.dumps(records)
+
+    if "runtime_seconds" in data:
+        seconds = data["runtime_seconds"]
+        if seconds is not None:
+            try:
+                seconds = float(_text(seconds, "'runtime_seconds'"))
+            except (ValueError, OverflowError):
+                seconds = -1
+            if not 0 <= seconds < 2**31:  # also refuses NaN
+                raise ValueError("'runtime_seconds' must be a number of seconds")
+            seconds = int(seconds)
+        fields["runtime_seconds"] = seconds
+    return fields
+
+
+def _json_object() -> dict:
+    """The JSON object in the request body, or an empty one without a body."""
+    if not request.get_data():
+        return {}
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("Request body must be a JSON object")
+    return data
+
+
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 
@@ -179,7 +259,11 @@ def register(app):
     @app.route("/api/runs", methods=["POST"])
     @_require_api_key
     def api_run_create():
-        data = request.get_json(force=True, silent=True) or {}
+        try:
+            data = _json_object()
+            fields = _run_fields(data)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
         # Resolve project — accept project_id (int) or project name (str)
         project_id = data.get("project_id")
@@ -201,34 +285,13 @@ def register(app):
         ).first():
             return jsonify({"error": f"Project {project_id} is in the trash"}), 404
 
-        # Validate status
-        status = data.get("status", "completed")
-        if status not in RUN_STATUSES:
-            return (
-                jsonify(
-                    {
-                        "error": f"Invalid status '{status}'. Choose from: {list(RUN_STATUSES)}"
-                    }
-                ),
-                400,
-            )
-
-        run = WorkflowRun(
-            project_id=project_id,
-            workflow_name=data.get("workflow_name", ""),
-            workflow_tag=data.get("workflow_tag", ""),
-            workflow_system=data.get("workflow_system", "snakemake"),
-            description=data.get("description", ""),
-            status=status,
-            notes=data.get("notes", ""),
-            tags=(
-                ",".join(data["tags"])
-                if isinstance(data.get("tags"), list)
-                else data.get("tags", "")
-            ),
-            created_by=data.get("created_by", ""),
-            backups=json.dumps(data.get("backups", [])),
-        )
+        defaults = {
+            "workflow_name": "",
+            "workflow_system": "snakemake",
+            "status": "completed",
+            "backups": "[]",
+        }
+        run = WorkflowRun(project_id=project_id, **{**defaults, **fields})
 
         if "run_date" in data:
             try:
@@ -242,12 +305,6 @@ def register(app):
                     ),
                     400,
                 )
-
-        if "runtime_seconds" in data:
-            try:
-                run.runtime_seconds = int(data["runtime_seconds"])
-            except (TypeError, ValueError):
-                pass
 
         db.session.add(run)
         db.session.commit()
@@ -275,26 +332,23 @@ def register(app):
     @_require_api_key
     def api_run_update(id):
         run = db.get_or_404(WorkflowRun, id)
-        data = request.get_json(force=True, silent=True) or {}
+        try:
+            fields = _run_fields(_json_object())
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
-        status_changed = False
-        if "status" in data:
-            if data["status"] not in RUN_STATUSES:
-                return jsonify({"error": f"Invalid status '{data['status']}'"}), 400
-            if data["status"] != run.status:
-                run.status = data["status"]
-                status_changed = True
-        if "description" in data:
-            run.description = data["description"]
-        if "notes" in data:
-            run.notes = data["notes"]
-        if "workflow_tag" in data:
-            run.workflow_tag = data["workflow_tag"]
-        if "tags" in data:
-            t = data["tags"]
-            run.tags = ",".join(t) if isinstance(t, list) else t
-        if "backups" in data:
-            run.backups = json.dumps(data["backups"])
+        status_changed = fields.get("status", run.status) != run.status
+        for name in (
+            "status",
+            "description",
+            "notes",
+            "workflow_tag",
+            "tags",
+            "backups",
+            "runtime_seconds",
+        ):
+            if name in fields:
+                setattr(run, name, fields[name])
 
         db.session.commit()
         db_log("UPDATE", "WorkflowRun", run.id, f"{run.workflow_name} via API")
