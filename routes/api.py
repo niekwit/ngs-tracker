@@ -185,21 +185,24 @@ def _run_fields(data) -> dict:
         seconds = data["runtime_seconds"]
         if seconds is not None:
             try:
-                seconds = int(float(_text(seconds, "'runtime_seconds'")))
+                seconds = float(_text(seconds, "'runtime_seconds'"))
             except (ValueError, OverflowError):
                 seconds = -1
-            if not 0 <= seconds < 2**31:
+            if not 0 <= seconds < 2**31:  # also refuses NaN
                 raise ValueError("'runtime_seconds' must be a number of seconds")
+            seconds = int(seconds)
         fields["runtime_seconds"] = seconds
     return fields
 
 
 def _json_object() -> dict:
-    """The JSON object in the request body, or an empty one."""
+    """The JSON object in the request body, or an empty one without a body."""
+    if not request.get_data():
+        return {}
     data = request.get_json(force=True, silent=True)
-    if data is not None and not isinstance(data, dict):
+    if not isinstance(data, dict):
         raise ValueError("Request body must be a JSON object")
-    return data or {}
+    return data
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────

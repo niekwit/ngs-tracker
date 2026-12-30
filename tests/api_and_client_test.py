@@ -118,6 +118,8 @@ def main() -> int:
         "status as list": {"status": ["failed"]},
         "runtime as text": {"runtime_seconds": "long"},
         "negative runtime": {"runtime_seconds": -1},
+        "negative fraction": {"runtime_seconds": -0.5},
+        "NaN runtime": {"runtime_seconds": "nan"},
     }.items():
         codes = (create(**data).status_code, update(**data).status_code)
         check(f"{label} is refused", codes == (400, 400), codes)
@@ -125,6 +127,11 @@ def main() -> int:
         url = "/api/runs" if method == web.post else "/api/runs/1"
         code = method(url, headers=key, json=[1]).status_code
         check(f"list as body is refused ({url})", code == 400, code)
+        for body in ("{broken", "null", "text"):
+            code = method(url, headers=key, data=body).status_code
+            check(f"{body!r} as body is refused ({url})", code == 400, code)
+    code = web.patch("/api/runs/1", headers=key).status_code
+    check("empty body changes nothing", code == 200, code)
     check("nothing changed", web.get("/api/runs/1", headers=key).json == before)
 
     print("\nMalformed records from before the validation...\n")
