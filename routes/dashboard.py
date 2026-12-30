@@ -381,6 +381,7 @@ def register(app):
 
             if action == "restore_snapshot":
                 from backup import restore_with_safety_copy
+                from migrations import upgrade_database
                 from models import db
 
                 ts = request.form.get("snapshot_ts", "").strip()
@@ -389,6 +390,14 @@ def register(app):
                     return redirect(url_for("setup"))
                 try:
                     warnings = restore_with_safety_copy(ts, db.engine)
+                    db.session.remove()
+                    try:
+                        upgrade_database()
+                    except Exception as e:
+                        warnings.append(
+                            f"The restored database could not be upgraded ({e}). "
+                            "Restart NGS Tracker."
+                        )
                     db_log(
                         "UPDATE",
                         "Snapshot",
