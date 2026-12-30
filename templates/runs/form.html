@@ -378,31 +378,40 @@
 
   // Replace the list by a message, but never drop the recorded tag: saving
   // the form while the list is loading or unavailable must not clear it.
-  function _showMessage(text, disable) {
+  // Unless told otherwise, what is selected now stays selected.
+  function _showMessage(text, disable, selected = tagSelect.value) {
     const recorded = recordedTag();
     tagSelect.innerHTML = '';
-    _addOption('', text, !recorded);
-    if (recorded) _addOption(recorded, recorded, true);
+    _addOption('', text, true);
+    if (recorded) _addOption(recorded, recorded, recorded === selected);
     tagSelect.disabled = disable && !recorded;
   }
 
   // Add the recorded tag if the fetched list does not have it
-  function _keepRecorded() {
+  function _keepRecorded(selected) {
     const recorded = recordedTag();
     if (recorded && !Array.from(tagSelect.options).some(o => o.value === recorded)) {
-      _addOption(recorded, `${recorded} (not in list)`, true);
+      _addOption(recorded, `${recorded} (not in list)`, recorded === selected);
     }
   }
 
+  // Returns a function that tells if this is still the latest fetch: the
+  // result for a workflow that is no longer selected must be ignored.
+  let latestFetch = 0;
   function _startTagFetch() {
+    const thisFetch = ++latestFetch;
     const tagLabel = document.getElementById('tag-label');
-    _showMessage('Loading…', true);
+    _showMessage('Loading…', true, recordedTag());
     spinner.classList.remove('d-none');
     hint.textContent = '';
     tagLabel.textContent = 'Release tag';
+    return () => thisFetch === latestFetch;
   }
 
-  function _populateTags(items, preselected) {
+  // Both keep the current selection: the recorded tag, unless the user
+  // cleared it while the list was loading.
+  function _populateTags(items) {
+    const preselected = tagSelect.value;
     const tagLabel = document.getElementById('tag-label');
     tagSelect.innerHTML = '<option value="">— select tag —</option>';
     items.forEach(tag => {
@@ -412,12 +421,13 @@
       if (tag === preselected) opt.selected = true;
       tagSelect.appendChild(opt);
     });
-    _keepRecorded();
+    _keepRecorded(preselected);
     tagSelect.disabled = false;
     spinner.classList.add('d-none');
   }
 
-  function _populateCommits(commits, preselected, hint_text) {
+  function _populateCommits(commits, hint_text) {
+    const preselected = tagSelect.value;
     const tagLabel = document.getElementById('tag-label');
     tagLabel.textContent = 'Latest commit';
     hint.textContent = hint_text;
@@ -434,37 +444,37 @@
       if (isPreselected) opt.selected = true;
       tagSelect.appendChild(opt);
     });
-    _keepRecorded();
+    _keepRecorded(preselected);
     tagSelect.disabled = false;
     spinner.classList.add('d-none');
   }
 
   async function fetchLocalTags(wfName) {
-    _startTagFetch();
-    const preselected = tagSelect.dataset.preselected || '';
+    const isLatest = _startTagFetch();
     try {
       const resp = await fetch(`/workflows/${encodeURIComponent(wfName)}/tags`);
       const data = await resp.json();
+      if (!isLatest()) return;
       if (data.error) {
         _showMessage(`Error: ${data.error}`, false);
         spinner.classList.add('d-none');
         return;
       }
       if (data.type === 'tags') {
-        _populateTags(data.items, preselected);
+        _populateTags(data.items);
       } else {
-        _populateCommits(data.items, preselected, 'No tags found — showing 10 latest commits.');
+        _populateCommits(data.items, 'No tags found — showing 10 latest commits.');
       }
     } catch (e) {
+      if (!isLatest()) return;
       _showMessage('Could not read local repo', false);
       spinner.classList.add('d-none');
     }
   }
 
   async function fetchTags(repoUrl) {
-    _startTagFetch();
+    const isLatest = _startTagFetch();
 
-    const preselected = tagSelect.dataset.preselected || '';
     const repo = repoFromUrl(repoUrl);
 
     if (!repo) {
@@ -499,22 +509,24 @@
         );
         if (commitResp.ok) {
           const commits = await commitResp.json();
+          if (!isLatest()) return;
           if (commits.length > 0) {
             _populateCommits(
               commits.map(c => ({sha: c.sha, date: c.commit.author.date, subject: c.commit.message.split('\n')[0]})),
-              preselected,
               'No releases found — showing 5 latest commits.'
             );
             return;
           }
         }
+        if (!isLatest()) return;
         _showMessage('— no releases or commits found —', false);
         hint.textContent = 'Could not find releases or commits for this workflow.';
         spinner.classList.add('d-none');
-      } else {
-        _populateTags(items, preselected);
+      } else if (isLatest()) {
+        _populateTags(items);
       }
     } catch (e) {
+      if (!isLatest()) return;
       _showMessage('Could not fetch tags', false);
       hint.textContent = 'Check your internet connection.';
       spinner.classList.add('d-none');
@@ -530,7 +542,9 @@
     } else if (url) {
       fetchTags(url);
     } else {
-      _showMessage('— select workflow first —', true);
+      latestFetch++;  // ignore a fetch that is still running
+      _showMessage('— select workflow first —', true, recordedTag());
+      spinner.classList.add('d-none');
       hint.textContent = '';
     }
   }
@@ -665,8 +679,12 @@ document.getElementById('new-tag-input').addEventListener('keydown', function(e)
     if (data.workflow) {
       var wfSel = document.getElementById('workflow_name');
       var tagSel = document.getElementById('workflow_tag');
-      // Store version so _populateTags picks it up via data-preselected
-      if (data.version) tagSel.dataset.preselected = data.version;
+      // Store the version as the recorded tag of this workflow, so that it
+      // gets selected, or added if it is not in the list
+      if (data.version) {
+        tagSel.dataset.preselected = data.version;
+        tagSel.dataset.workflow = data.workflow;
+      }
       wfSel.value = data.workflow;
       wfSel.dispatchEvent(new Event('change'));  // triggers tag fetch + library row
     }
