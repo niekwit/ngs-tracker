@@ -279,6 +279,28 @@ RUN_STATUSES = {
 }
 
 
+def _readable_backups(stored: str) -> list[dict]:
+    """Parse the backups column, tolerating records that lack a location or path.
+
+    The API accepted any JSON here before it validated it.
+    """
+    try:
+        records = json.loads(stored or "[]")
+    except ValueError:
+        return []
+    if not isinstance(records, list):
+        return []
+    result = []
+    for b in records:
+        if isinstance(b, str):
+            b = {"location": b}
+        if isinstance(b, dict) and b.get("location"):
+            result.append(
+                {**b, "location": str(b["location"]), "path": str(b.get("path") or "")}
+            )
+    return result
+
+
 class WorkflowRun(db.Model):
     __tablename__ = "workflow_run"
     id = db.Column(db.Integer, primary_key=True)
@@ -341,7 +363,7 @@ class WorkflowRun(db.Model):
     @property
     def backups_list(self) -> list[dict]:
         if self.backups is not None:
-            return json.loads(self.backups) if self.backups else []
+            return _readable_backups(self.backups)
         # Fall back to legacy columns for records not yet migrated
         result = []
         if self.backup_local:

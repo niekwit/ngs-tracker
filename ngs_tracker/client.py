@@ -61,6 +61,15 @@ _TS_RE = re.compile(r"\[(\w{3} \w{3} +\d+ \d{2}:\d{2}:\d{2} \d{4})\]")
 _FINISHED_JOB_RE = re.compile(r"^Finished job(?:id:)? \d+", re.MULTILINE)
 
 
+def _log_is_dry_run(path) -> bool:
+    """Return True if Snakemake marked this log as a dry-run."""
+    try:
+        with open(path) as f:
+            return "This was a dry-run" in f.read()
+    except Exception:
+        return False
+
+
 def _log_has_executions(path) -> bool:
     """Return True if the Snakemake log contains at least one completed job.
 
@@ -222,7 +231,8 @@ def register_run(config: dict, status: str = "completed", log_file=None) -> int 
         ``onerror`` blocks the built-in ``log`` variable holds this path.
         When provided (or inferred from a ``snakemake_log`` file entry),
         the log is checked for completed-job markers before registration.
-        If none are found the run is silently skipped — this means dry-runs
+        If none are found the run is silently skipped (unless ``status`` is
+        ``failed``, as the first job may have failed) — this means dry-runs
         (``-n``), ``--containerize``, ``--touch``, and other non-executing
         modes are automatically ignored without any special-casing in the
         Snakefile.  Runtime is also parsed from the log and stored on the
@@ -311,7 +321,15 @@ def register_run(config: dict, status: str = "completed", log_file=None) -> int 
 
     # Skip registration when logs are available but contain no completed jobs —
     # this catches dry-runs (-n), --containerize, --touch, --list-*, etc.
-    if _log_file_paths and not any(_log_has_executions(p) for p in _log_file_paths):
+    # A failed run may have no completed jobs because its first job failed, so
+    # that one is only skipped if the log says it was a dry-run.
+    if status == "failed":
+        _skip = bool(_log_file_paths) and all(map(_log_is_dry_run, _log_file_paths))
+    else:
+        _skip = bool(_log_file_paths) and not any(
+            map(_log_has_executions, _log_file_paths)
+        )
+    if _skip:
         _info(
             "No completed jobs found in any Snakemake log — "
             "skipping registration (dry-run or non-executing mode)."
