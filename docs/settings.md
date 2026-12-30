@@ -103,15 +103,24 @@ The snapshot backup creates point-in-time copies of the database and uploads dir
 | Field | Description |
 |---|---|
 | **Backup directory** | Full path to the directory where snapshots are written. Leave empty to disable. |
-| **Every (hours)** | How often to run an automatic backup. Set to 0 to disable the schedule (manual only). |
-| **Keep (copies)** | How many snapshots to retain (DB and upload snapshots); the oldest are pruned automatically. |
-| **Cloud backup (rclone remote)** | Optional rclone remote path (e.g. `myremote:mybucket/ngs-tracker`). After every snapshot, the entire local backup directory is mirrored to this remote with `rclone sync`. Leave empty to disable. |
+| **Every (hours)** | How often to check for changes and, if there are any, take a snapshot. Set to 0 to disable the schedule (manual only). |
+| **Keep (copies)** | How many snapshots to retain (DB and upload snapshots); the oldest are pruned automatically. Unchanged databases are skipped, so they do not use up copies. |
+| **Cloud backup (rclone remote)** | Optional rclone remote path (e.g. `myremote:mybucket/ngs-tracker`). After every snapshot or skipped check, the entire local backup directory is mirrored to this remote with `rclone sync`. Leave empty to disable. |
 
 The database snapshot uses SQLite's built-in online backup API, which produces a fully consistent copy even while the app is running — no shutdown required. The snapshot file is gzip-compressed (`.db.gz`).
 
+### Unchanged databases are skipped
+
+Before writing a snapshot, NGS Tracker compares the content of the database with the newest snapshot. If nothing has changed, no snapshot is made, so identical copies never push older versions out of the **Keep** limit. This applies to scheduled snapshots and **Snapshot Now**. The safety snapshot taken before a restore is always made.
+
+- Uploads are covered by the same check, because every file uploaded or deleted through NGS Tracker is also recorded in the database. Files edited directly in the storage directory do not trigger a snapshot on their own.
+- Skipped checks still prune old snapshots, so lowering **Keep** takes effect at the next check.
+- Skipped checks do not send a Slack message or add an audit log entry. The one exception is a failed rclone sync, which is still reported to Slack.
+- A new snapshot is always made if the newest one is corrupt, or if its uploads copy failed, was interrupted or is missing.
+
 ### Cloud backup via rclone
 
-If a **Cloud backup** remote is configured, NGS Tracker runs `rclone sync` after each snapshot (manual or scheduled), mirroring the full local backup directory — DB snapshots, SHA-256 sidecars, and uploads — to the remote. Pruning is reflected automatically: files deleted locally are also deleted on the remote.
+If a **Cloud backup** remote is configured, NGS Tracker runs `rclone sync` after each snapshot (manual or scheduled), and also when an unchanged database is skipped so that an earlier failed sync is retried. It mirrors the full local backup directory — DB snapshots, SHA-256 sidecars, and uploads — to the remote. Pruning is reflected automatically: files deleted locally are also deleted on the remote.
 
 **Requirements:**
 
@@ -132,7 +141,7 @@ rclone failures are non-fatal — if the sync fails, a warning is logged but the
 
 ### Storage structure
 
-**Linux (with rsync):** Each backup writes a timestamped `.db.gz` DB file and a timestamped uploads directory. The uploads snapshot uses `rsync --link-dest` so that unchanged files are stored as hardlinks to the previous snapshot — they use no extra disk space.
+**Linux (with rsync):** Each snapshot writes a timestamped `.db.gz` DB file and a timestamped uploads directory. The uploads snapshot uses `rsync --link-dest` so that unchanged files are stored as hardlinks to the previous snapshot — they use no extra disk space.
 
 ```
 <backup directory>/
@@ -146,19 +155,19 @@ rclone failures are non-fatal — if the sync fails, a warning is logged but the
     ...
 ```
 
-**Other platforms:** Uploads are compressed into a single `uploads.tar.gz` archive (overwritten on each backup).
+**Other platforms:** Uploads are compressed into a full archive named after the snapshot. To limit disk use, only the newest archive is kept, so restoring an older snapshot restores the database only.
 
 ```
 <backup directory>/
   db/
     ngs_tracker_YYYYMMDD_HHMMSS.db.gz
     ...
-  uploads.tar.gz   ← latest uploads, overwritten each run
+  uploads_YYYYMMDD_HHMMSS.tar.gz   ← uploads of the newest snapshot
 ```
 
-The **Snapshot Now** button (visible once a directory is configured) triggers an immediate backup and shows the result as a flash message. The last backup time is displayed next to the status badge.
+The **Snapshot Now** button (visible once a directory is configured) triggers an immediate check and shows the result as a flash message: either the path of the new snapshot, or a note that the database is unchanged. **Last checked**, next to the status badge, is the time of the last check, including skipped ones.
 
-The scheduler checks every 10 minutes whether a backup is due — so the actual gap between backups is within 10 minutes of the configured interval.
+The scheduler checks every 10 minutes whether a snapshot is due — so the actual gap between checks is within 10 minutes of the configured interval.
 
 ### Snapshot integrity
 
@@ -183,11 +192,15 @@ The **Restore Snapshot** table in Settings lists all available snapshots, newest
 
 1. Automatically take a safety snapshot of the current state first (so you can undo the restore)
 2. Decompress the DB snapshot and write it into the live database — no restart required
-3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract `uploads.tar.gz`.
+3. On Linux: `rsync` the upload snapshot back over the live uploads directory. On other platforms: extract the snapshot's uploads archive over it, if there is one; files added since then are not removed.
 
 ```{warning}
-Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake verify that snapshot was written before confirming the restore.
+Restoring overwrites the live database and uploads. A safety snapshot is always saved first, but if critical data is at stake, click **Snapshot Now** and check the result before confirming the restore.
 ```
+
+If the current uploads cannot be saved in the safety snapshot, or the safety snapshot is corrupt while the live database is not, the restore is cancelled and nothing is changed. If the live database is damaged but can still be read, the restore goes ahead with a warning. If it cannot be read at all, restoring from Settings fails. In that case, stop NGS Tracker, move the damaged database file aside, and decompress a snapshot in its place: `gunzip -c ngs_tracker_YYYYMMDD_HHMMSS.db.gz > ngs_tracker.db`. If the snapshot being restored has no complete uploads copy, only the database is restored and the current uploads are left as they are.
+
+The snapshot being restored is never pruned by the safety snapshot, even if it is the oldest one. The number of snapshots can therefore exceed **Keep** by one until the next check.
 
 ```{note}
 Your database is already inside Dropbox (`/mnt/4TB_SSD/Dropbox/ngs-tracker/`), giving you continuous cloud sync. Snapshot backup is most useful for a second off-Dropbox copy (e.g. an external drive) or for point-in-time recovery in case a corruption syncs to the cloud before you notice.

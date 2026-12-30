@@ -314,11 +314,22 @@ def register(app):
 
                 try:
                     path, rclone_err = run_snapshot()
-                    db_log("CREATE", "Snapshot", 0, f"Manual snapshot: {path}")
-                    flash(f"Snapshot saved to {path}.", "success")
+                    if path:
+                        db_log("CREATE", "Snapshot", 0, f"Manual snapshot: {path}")
+                        flash(f"Snapshot saved to {path}.", "success")
+                    else:
+                        flash(
+                            "Database unchanged since the last snapshot, so no new snapshot was made.",
+                            "info",
+                        )
                     if rclone_err:
                         flash(f"rclone sync failed: {rclone_err}", "warning")
-                    send_snapshot_notification(True, path, rclone_error=rclone_err)
+                    if path or rclone_err:
+                        send_snapshot_notification(
+                            True,
+                            path or "Database unchanged, snapshot skipped",
+                            rclone_error=rclone_err,
+                        )
                 except Exception as e:
                     flash(f"Snapshot failed: {e}", "danger")
                     send_snapshot_notification(False, str(e))
@@ -369,7 +380,7 @@ def register(app):
                 return redirect(url_for("setup") + "#snapshot-backup")
 
             if action == "restore_snapshot":
-                from backup import restore_snapshot, run_snapshot
+                from backup import restore_with_safety_copy
                 from models import db
 
                 ts = request.form.get("snapshot_ts", "").strip()
@@ -377,8 +388,7 @@ def register(app):
                     flash("No snapshot selected.", "danger")
                     return redirect(url_for("setup"))
                 try:
-                    run_snapshot()  # safety copy before overwriting; rclone result ignored here
-                    restore_snapshot(ts, db.engine)
+                    warnings = restore_with_safety_copy(ts, db.engine)
                     db_log(
                         "UPDATE",
                         "Snapshot",
@@ -389,6 +399,8 @@ def register(app):
                         f"Restored to snapshot {ts}. A safety snapshot of the previous state was saved first.",
                         "success",
                     )
+                    for warning in warnings:
+                        flash(warning, "warning")
                 except Exception as e:
                     flash(f"Restore failed: {e}", "danger")
                 return redirect(url_for("setup"))

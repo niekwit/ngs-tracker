@@ -181,8 +181,17 @@ def _start_snapshot_scheduler(app: Flask) -> None:
                         from notifier import send_snapshot_notification
 
                         path, rclone_err = run_snapshot()
-                        db_log("CREATE", "Snapshot", 0, f"Scheduled snapshot: {path}")
-                        send_snapshot_notification(True, path, rclone_error=rclone_err)
+                        if path:
+                            db_log(
+                                "CREATE", "Snapshot", 0, f"Scheduled snapshot: {path}"
+                            )
+                        # A skipped snapshot is only worth reporting if rclone failed
+                        if path or rclone_err:
+                            send_snapshot_notification(
+                                True,
+                                path or "Database unchanged, snapshot skipped",
+                                rclone_error=rclone_err,
+                            )
                 except Exception as exc:
                     _log.error("Scheduled snapshot failed: %s", exc, exc_info=True)
                     try:
