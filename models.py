@@ -1,4 +1,5 @@
 import json
+import math
 
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timezone
@@ -404,6 +405,43 @@ class SampleSheet(db.Model):
     csv_data = db.Column(db.Text, nullable=True)  # JSON list-of-lists (header + rows)
 
 
+def _is_mapping_rates(data: dict) -> bool:
+    samples, rates = data.get("samples"), data.get("rates")
+    return (
+        isinstance(samples, list)
+        and isinstance(rates, list)
+        and len(samples) == len(rates)
+        # NaN and infinity would break the chart
+        and all(isinstance(r, (int, float)) and math.isfinite(r) for r in rates)
+    )
+
+
+def _is_mageck_results(data: dict) -> bool:
+    return all(
+        isinstance(data.get(direction), list)
+        and all(
+            isinstance(hit, dict) and isinstance(hit.get("gene"), str) and hit["gene"]
+            for hit in data[direction]
+        )
+        for direction in ("enriched", "depleted")
+    )
+
+
+def _is_config(data: dict) -> bool:
+    # A config can hold anything, so only refuse exactly what the other types store
+    return set(data) != {"samples", "rates"} and not (
+        {"comparison", "cutoff_column", "n_genes", "enriched", "depleted"} <= set(data)
+    )
+
+
+# The file types with parsed data, and how to recognise data of that type
+_PARSED_DATA_CHECKS = {
+    "config": _is_config,
+    "mapping_rates": _is_mapping_rates,
+    "mageck_results": _is_mageck_results,
+}
+
+
 class AttachedFile(db.Model):
     __tablename__ = "attached_file"
     id = db.Column(db.Integer, primary_key=True)
@@ -463,23 +501,8 @@ class AttachedFile(db.Model):
         data = json.loads(self.parsed_config)
         if not isinstance(data, dict):
             return None
-        if self.file_type == "mapping_rates":
-            samples, rates = data.get("samples"), data.get("rates")
-            if (
-                not isinstance(samples, list)
-                or not isinstance(rates, list)
-                or len(samples) != len(rates)
-                or not all(isinstance(r, (int, float)) for r in rates)
-            ):
-                return None
-        elif self.file_type == "mageck_results":
-            for direction in ("enriched", "depleted"):
-                hits = data.get(direction)
-                if not isinstance(hits, list) or not all(
-                    isinstance(h, dict) and "gene" in h for h in hits
-                ):
-                    return None
-        return data
+        is_type = _PARSED_DATA_CHECKS.get(self.file_type)
+        return data if is_type and is_type(data) else None
 
 
 class Sample(db.Model):

@@ -11,7 +11,7 @@ def doi_from_url(url: str) -> str | None:
     """The DOI in a doi.org link, or None for any other link."""
     url = (url or "").strip()
     if "://" not in url:
-        url = f"https://{url}"
+        url = "https://" + url.removeprefix("//")
     try:
         parts = urlsplit(url)
         host = parts.hostname

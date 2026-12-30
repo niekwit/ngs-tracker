@@ -111,13 +111,15 @@ def main() -> int:
     page = resp.get_data(as_text=True)
     check("an existing name is refused", resp.status_code == 200, resp.status_code)
     check("with a message", "already exists" in page)
-    check("and what was typed is kept", "typed text" in page)
+    check("the typed description is kept", "typed text" in page)
+    check("and the typed name", 'value="Second"' in page)
     resp = rename("Binned")
     check(
         "the message says if the other group is in the trash",
         "is in the trash" in resp.get_data(as_text=True),
         resp.status_code,
     )
+    check("the typed name is kept here too", b'value="Binned"' in resp.data)
     check("the group keeps its name", group_name() == "First", group_name())
     check("saving without a new name works", rename("First").status_code == 302)
     check("a free name works", rename("Third").status_code == 302)
@@ -136,6 +138,7 @@ def main() -> int:
         "https://DOI.org/10.1038/abc": True,
         "HTTPS://DX.DOI.ORG/10.1038/abc": True,
         "doi.org/10.1038/abc": True,
+        "//doi.org/10.1038/abc": True,
         "https://example.com/doi.org/10.1038/abc": False,
         "https://notdoi.org/10.1038/abc": False,
         "https://doi.org/": False,
@@ -206,6 +209,17 @@ def main() -> int:
     data = parsed(rates) or {}
     check("other to mapping rates: read", data.get("rates") == [87.5], data)
 
+    change(rates, "config")
+    stale = json.dumps(data)
+    for value in (b"NaN", b"inf"):
+        bad = upload("bad.csv", b"sample,mapping_rate\nA," + value + b"\n", "other")
+        resp = change(bad, "mapping_rates")
+        check(
+            f"a rate of {value.decode()} is refused with a message",
+            parsed(bad) is None and b"could not be read as" in resp.data,
+            parsed(bad),
+        )
+
     genes = b"id\tneg|score\tneg|p-value\tneg|fdr\tpos|score\tpos|p-value\tpos|fdr\n"
     genes += b"TP53\t0.9\t0.9\t0.9\t0.001\t0.001\t0.01\n"
     mageck = upload("A.gene_summary.txt", genes, "results")
@@ -217,19 +231,33 @@ def main() -> int:
 
     # Left behind by the versions that did not read the file again
     with app.app_context():
-        for file_type in ("mapping_rates", "mageck_results"):
-            db.session.add(
-                AttachedFile(
-                    workflow_run_id=1,
-                    original_filename="old",
-                    stored_path="none",
-                    file_type=file_type,
-                    parsed_config='{"genome": "hg38"}',
-                )
+        stale_mageck = db.session.get(AttachedFile, mageck).parsed_config
+        no_gene = '{"enriched": [{"gene": null}], "depleted": []}'
+        config_data = '{"genome": "hg38"}'
+        old_ids = {}
+        for label, file_type, content in (
+            ("config data as mapping rates", "mapping_rates", config_data),
+            ("config data as MAGeCK results", "mageck_results", config_data),
+            ("a hit without a gene", "mageck_results", no_gene),
+            ("mapping rates as config", "config", stale),
+            ("MAGeCK results as config", "config", stale_mageck),
+            ("config data as other", "other", config_data),
+        ):
+            old = AttachedFile(
+                workflow_run_id=1,
+                original_filename="old",
+                stored_path="none",
+                file_type=file_type,
+                parsed_config=content,
             )
+            db.session.add(old)
+            db.session.flush()
+            old_ids[label] = old.id
         # A second run, whose page looks for overlapping hits in the first
         db.session.add(WorkflowRun(project_id=1, workflow_name="wf2"))
         db.session.commit()
+    for label, old_id in old_ids.items():
+        check(f"ignored: {label}", parsed(old_id) is None, parsed(old_id))
     check("data of another type: pages work", pages() == [200] * 3, pages())
     upload_other = client.post(
         "/runs/2/upload",

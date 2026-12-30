@@ -199,7 +199,8 @@ def register(app):
             f.parsed_config = _parse_as(
                 file_type, resolve_stored_path(f.stored_path), f.original_filename
             )
-            if file_type in _PARSED_TYPES and not f.parsed_config:
+            if file_type in _PARSED_TYPES and not f.config_dict:
+                f.parsed_config = None
                 flash(
                     f'"{f.original_filename}" could not be read as {f.type_label}. '
                     "The type was changed, but no data is shown for it.",
