@@ -552,17 +552,21 @@ def register(app):
                 sample_names={rs.sample.name for rs in run.run_samples},
             )
             if duplicates:
-                links = ", ".join(
-                    f'<a href="{url_for("run_detail", id=r.id)}" class="alert-link">'
-                    f"{r.workflow_name} #{r.id} ({r.run_date.strftime('%Y-%m-%d')})</a>"
+                links = Markup(", ").join(
+                    Markup('<a href="{}" class="alert-link">{} #{} ({})</a>').format(
+                        url_for("run_detail", id=r.id),
+                        r.workflow_name,
+                        r.id,
+                        r.run_date.strftime("%Y-%m-%d"),
+                    )
                     for r in duplicates
                 )
                 flash(
                     Markup(
-                        f"Possible duplicate: another <strong>{workflow_name}</strong> run "
-                        f"exists for this project on the same date — {links}. "
-                        f"Delete one if this was accidental."
-                    ),
+                        "Possible duplicate: another <strong>{}</strong> run "
+                        "exists for this project on the same date — {}. "
+                        "Delete one if this was accidental."
+                    ).format(workflow_name, links),
                     "warning",
                 )
             return redirect(url_for("run_detail", id=run.id))

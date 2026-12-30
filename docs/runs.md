@@ -199,6 +199,8 @@ When you edit a run, these locations stay listed with the same label. They are k
 
 The notes field supports full **Markdown** formatting — headings, bullet lists, numbered lists, code blocks (fenced and inline), bold/italic, links, blockquotes, and tables. Notes are rendered in the browser when viewing the run.
 
+HTML in notes and in project and script descriptions is limited to formatting: scripts, forms, and custom styles are removed. If the rendering libraries cannot be loaded, for example without internet access, the text is shown as it was typed.
+
 ## Export
 
 Every project, researcher, and group detail page has an **Export** dropdown. The generated file covers all workflow runs with these columns: Group, Researcher, Project, Run Date, Workflow, Tag, Status, Backup, Tags, Notes, Samples, Files.

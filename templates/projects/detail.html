@@ -205,7 +205,7 @@
     <span><i class="bi bi-person-badge me-1"></i> Samples ({{ project.samples|length }})</span>
     {% if orphan_sample_count > 0 %}
     <form method="POST" action="{{ url_for('project_samples_clear_orphaned', id=project.id) }}"
-          onsubmit="return confirm('Remove {{ orphan_sample_count }} sample{{ 's' if orphan_sample_count != 1 }} linked only to trashed runs?')">
+          data-confirm="Remove {{ orphan_sample_count }} sample{{ 's' if orphan_sample_count != 1 }} linked only to trashed runs?">
       <button class="btn btn-xs btn-outline-warning">
         <i class="bi bi-x-circle me-1"></i>Clear {{ orphan_sample_count }} orphaned
       </button>
@@ -234,7 +234,7 @@
           {% endif %}
         </a>
         <form method="POST" action="{{ url_for('sample_delete', id=sample.id) }}" class="d-inline ms-1"
-              onsubmit="return confirm('Delete sample \'{{ sample.name }}\'?')">
+              data-confirm="Delete sample &#39;{{ sample.name }}&#39;?">
           <button class="btn p-0 border-0 bg-transparent text-muted lh-1"
                   style="font-size:.85rem;" title="Delete sample">
             <i class="bi bi-x-lg"></i>
@@ -337,7 +337,7 @@
               <i class="bi bi-download"></i>
             </a>
             <form method="POST" action="{{ url_for('script_delete', id=s.id) }}" class="d-inline"
-                  onsubmit="return confirm('Delete script {{ s.original_filename }} and all its output files?')">
+                  data-confirm="Delete script {{ s.original_filename }} and all its output files?">
               <button class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button>
             </form>
           </td>

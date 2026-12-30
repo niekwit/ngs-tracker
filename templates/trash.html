@@ -6,7 +6,7 @@
   <h4 class="fw-bold mb-0"><i class="bi bi-trash3-fill me-1 text-danger"></i> Trash</h4>
   {% if total > 0 %}
   <form method="post" action="{{ url_for('trash_empty') }}"
-        onsubmit="return confirm('Permanently delete ALL {{ total }} item{{ 's' if total != 1 }}? This cannot be undone.');">
+        data-confirm="Permanently delete ALL {{ total }} item{{ 's' if total != 1 }}? This cannot be undone.">
     <button class="btn btn-danger btn-sm">
       <i class="bi bi-trash3 me-1"></i> Empty Trash ({{ total }})
     </button>

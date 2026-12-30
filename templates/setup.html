@@ -78,7 +78,7 @@
                 {% if u == current_user %}<span class="badge bg-light text-primary ms-1">active</span>{% endif %}
               </button>
             </form>
-            <form method="POST" onsubmit="return confirm('Remove user {{ u }}?')">
+            <form method="POST" data-confirm="Remove user {{ u }}?">
               <input type="hidden" name="action" value="remove_user">
               <input type="hidden" name="username" value="{{ u }}">
               <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-x"></i></button>
@@ -126,7 +126,7 @@
               </select>
             </form>
             <form method="POST" class="mb-0"
-                  onsubmit="return confirm('Remove tag &quot;{{ tag.name }}&quot; from defaults?')">
+                  data-confirm="Remove tag &quot;{{ tag.name }}&quot; from defaults?">
               <input type="hidden" name="action" value="remove_tag">
               <input type="hidden" name="tag_name" value="{{ tag.name }}">
               <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2"
@@ -192,7 +192,7 @@
             </td>
             <td class="text-end">
               <form method="POST" class="d-inline"
-                    onsubmit="return confirm('Remove backup location &quot;{{ loc.name }}&quot;?')">
+                    data-confirm="Remove backup location &quot;{{ loc.name }}&quot;?">
                 <input type="hidden" name="action" value="remove_backup_loc">
                 <input type="hidden" name="loc_name" value="{{ loc.name }}">
                 <button type="submit" class="btn btn-sm btn-outline-danger">
@@ -403,7 +403,7 @@
               </td>
               <td class="text-end align-middle">
                 <form method="POST"
-                      onsubmit="return confirm('Restore to {{ snap.label }}? This will overwrite the current database and uploads.')">
+                      data-confirm="Restore to {{ snap.label }}? This will overwrite the current database and uploads.">
                   <input type="hidden" name="action" value="restore_snapshot">
                   <input type="hidden" name="snapshot_ts" value="{{ snap.ts }}">
                   <button type="submit" class="btn btn-xs btn-outline-warning">
