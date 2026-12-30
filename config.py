@@ -825,7 +825,8 @@ def _sync_tags(db) -> None:
         return
 
     s = load_settings()
-    existing = s.get("default_tags", [])
+    # Without a list yet, start from the built-in tags instead of losing them
+    existing = _migrate_tags(s.get("default_tags", _DEFAULT_TAGS))
     local_names = {entry["name"] for entry in existing}
     new_tags = db_tags - local_names
     if not new_tags:

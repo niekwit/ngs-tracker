@@ -144,6 +144,8 @@ Multiple files can be uploaded at once. Each batch is assigned a **type** and an
 
 Images (PNG, JPG, SVG, WEBP, …) and PDFs open in an **inline lightbox** — no download required.
 
+If you change the type of an attached file to **Config**, **Mapping Rates** or **MAGeCK Results**, NGS Tracker reads it again as that type. MAGeCK results then get the default cutoff; to use another one, upload the file again. Changing the type to **Snakemake Log** does not set the runtime. For that, delete the file and upload it again as a log: with two copies, the runtime would be counted twice.
+
 ### Mapping rates
 
 Upload a CSV file with exactly two columns — `sample` and `mapping_rate` — to get an interactive bar chart directly on the run detail page:

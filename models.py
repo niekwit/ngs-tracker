@@ -1,4 +1,5 @@
 import json
+import math
 
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timezone
@@ -404,6 +405,43 @@ class SampleSheet(db.Model):
     csv_data = db.Column(db.Text, nullable=True)  # JSON list-of-lists (header + rows)
 
 
+def _is_mapping_rates(data: dict) -> bool:
+    samples, rates = data.get("samples"), data.get("rates")
+    return (
+        isinstance(samples, list)
+        and isinstance(rates, list)
+        and len(samples) == len(rates)
+        # NaN and infinity would break the chart
+        and all(isinstance(r, (int, float)) and math.isfinite(r) for r in rates)
+    )
+
+
+def _is_mageck_results(data: dict) -> bool:
+    return all(
+        isinstance(data.get(direction), list)
+        and all(
+            isinstance(hit, dict) and isinstance(hit.get("gene"), str) and hit["gene"]
+            for hit in data[direction]
+        )
+        for direction in ("enriched", "depleted")
+    )
+
+
+def _is_config(data: dict) -> bool:
+    # A config can hold anything, so only refuse exactly what the other types store
+    return set(data) != {"samples", "rates"} and not (
+        {"comparison", "cutoff_column", "n_genes", "enriched", "depleted"} <= set(data)
+    )
+
+
+# The file types with parsed data, and how to recognise data of that type
+_PARSED_DATA_CHECKS = {
+    "config": _is_config,
+    "mapping_rates": _is_mapping_rates,
+    "mageck_results": _is_mageck_results,
+}
+
+
 class AttachedFile(db.Model):
     __tablename__ = "attached_file"
     id = db.Column(db.Integer, primary_key=True)
@@ -451,11 +489,20 @@ class AttachedFile(db.Model):
 
     @property
     def config_dict(self):
-        if self.parsed_config:
-            import json
+        """The data parsed from the file, or None if there is none for its type.
 
-            return json.loads(self.parsed_config)
-        return None
+        Older versions kept the data of the previous type when the type of a
+        file was changed, so the data may belong to another type.
+        """
+        if not self.parsed_config:
+            return None
+        import json
+
+        data = json.loads(self.parsed_config)
+        if not isinstance(data, dict):
+            return None
+        is_type = _PARSED_DATA_CHECKS.get(self.file_type)
+        return data if is_type and is_type(data) else None
 
 
 class Sample(db.Model):

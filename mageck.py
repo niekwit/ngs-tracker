@@ -162,7 +162,7 @@ def _group_comparisons(run: WorkflowRun) -> list[dict]:
         .order_by(WorkflowRun.run_date.desc(), AttachedFile.id)
         .all()
     )
-    return [_comparison_dict(f) for f in files]
+    return [_comparison_dict(f) for f in files if f.config_dict]
 
 
 def _overlap(a: dict, b: dict) -> list[dict]:
