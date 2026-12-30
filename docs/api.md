@@ -58,7 +58,7 @@ Change host/port via `NGS_HOST` and `NGS_PORT` environment variables (see [Insta
 
 ## Error responses
 
-All errors return JSON with an `error` key:
+Errors return JSON with an `error` key:
 
 ```json
 {"error": "Unauthorized — provide a valid X-Api-Key header"}
@@ -69,6 +69,8 @@ All errors return JSON with an `error` key:
 | `400` | Bad request — missing required field or invalid value |
 | `401` | Missing or incorrect API key |
 | `404` | Record not found |
+
+There is one exception: if the run ID or the path in the URL does not exist, the `404` response is an HTML page. Check the status code before parsing the body as JSON.
 
 ---
 
@@ -185,6 +187,13 @@ Create a new workflow run.
 
 **Response** — the created [run object](#run-object), HTTP `201`
 
+If the run looks like a [duplicate](runs.md#duplicate-detection), it is still created, and the response has two more fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `duplicate_warning` | boolean | Always `true`; the field is left out if there are no duplicates |
+| `duplicate_of` | array of integers | IDs of the runs it may duplicate |
+
 **curl**
 
 ```bash
@@ -289,6 +298,8 @@ The file is **copied** into NGS Tracker's storage directory. The original file i
 
 **Response** — a [file object](#file-object), HTTP `201`
 
+If a `mageck_results` file cannot be parsed, it is still attached, but without hits. The response then has a `warning` field with a message.
+
 **curl**
 
 ```bash
@@ -342,7 +353,7 @@ onsuccess:
 
 Link samples to a run — reusing or creating `Sample` records by name within the run's project — exactly as the **Samples from Sample Info** confirmation page does in the UI. Replaces the run's existing sample links.
 
-By default, samples are extracted from the run's `sample_info` attachment (see [Sample Info files](runs.md#sample-info-files)). If the run has several `sample_info` files, the first one that yields samples is used. You can instead pass an explicit list of samples in the request body.
+By default, samples are extracted from the run's `sample_info` attachment (see [Sample Info files](runs.md#sample-info-files)). If the run has several `sample_info` files, the newest one that yields samples is used. You can instead pass an explicit list of samples in the request body.
 
 **Request body** — JSON (all fields optional)
 

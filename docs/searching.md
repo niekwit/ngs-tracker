@@ -11,6 +11,7 @@ The search box in the top navigation bar searches across all entities in NGS Tra
 | Projects | Name, description |
 | Workflow Runs | Workflow name, description, tags, **notes** |
 | Scripts | Filename, description |
+| Samples | Name, description |
 
 Type any term and press Enter (or click the search icon). Matches are shown grouped by entity type with a count badge per group.
 

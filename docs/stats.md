@@ -67,15 +67,17 @@ informational message is displayed instead.
 ## Publications per Journal
 
 A doughnut chart showing how many published projects used each journal, derived from
-DOI/URL links stored on projects marked as **Published**. The journal name is extracted
-automatically from the publication URL.
+the DOI links stored on projects marked as **Published**. The journal name is looked up at
+[CrossRef](https://www.crossref.org/) with the DOI, so this needs
+[internet access](installation.md#internet-access).
 
 Each slice is labelled with the journal name, count, and percentage. **Clicking a slice**
 navigates to the runs list filtered to show only runs belonging to projects published in
 that journal — useful for compiling a methods summary for a specific venue.
 
-Groups or projects without a publication URL, or without a recognised journal domain, are
-excluded. The chart is not shown when there are no published projects with a URL.
+Only links that contain `doi.org/` are recognised, for example `https://doi.org/10.1038/…`. Projects
+with another kind of link, such as the page of the article on the journal's website, are left out.
+The chart is not shown if no journal name was found.
 
 ![publications_per_journal](_static/screenshots/publications_per_journal.png)
 

@@ -13,7 +13,7 @@ Workflows are stored in `~/.ngs-tracker/workflows.yaml` and pre-populated from a
 
 - name: private-chip-seq
   url: ""
-  local_path: /home/you/repos/chip-seq-pipeline
+  local_path: /home/user/repos/chip-seq-pipeline
   system: snakemake
   mapping_rate_cutoff: 60.0
 ```
@@ -40,8 +40,8 @@ When a workflow is selected in the new/edit run form, the matching coloured badg
 For workflows hosted in private GitHub repositories, provide a **local path** to a clone of the repo instead of (or in addition to) a GitHub URL:
 
 - Leave the **GitHub URL** field blank.
-- Enter the full absolute path to the local clone in **Local repo path** (e.g. `/home/you/repos/chip-seq-pipeline`).
-- The path must exist and be a valid git repository. NGS Tracker validates this when you save the workflow.
+- Enter the full absolute path to the local clone in **Local repo path** (e.g. `/home/user/repos/chip-seq-pipeline`).
+- The path must be an existing directory, which NGS Tracker checks when you add the workflow. It does not check that it is a git repository: if it isn't, the release tag list of the run form stays empty.
 
 The folder icon appears next to the workflow name in the Workflows table for local-path entries. On the run detail page, no clickable badge link is shown (since there is no public URL).
 
@@ -61,6 +61,16 @@ If neither source is available the dropdown shows an explanatory message.
 Each workflow has a configurable **mapping rate cutoff** (default: **60 %**). This threshold is used when a [Mapping Rates](runs.md) CSV is attached to a run of that workflow — samples whose alignment rate falls below the cutoff are highlighted in a warning banner and marked in red on the chart.
 
 Change the cutoff for any workflow from the **Workflows** page by editing the percentage field next to the workflow name. The value is stored in `workflows.yaml` as `mapping_rate_cutoff`.
+
+## CRISPR screen libraries
+
+The **CRISPR Screen Libraries** card on the **Workflows** page holds the libraries that can be chosen for runs of the `crispr-screens` workflow. Each has a name and, optionally, a genome, an Addgene number, and a publication URL. The library of a run is shown on its detail page and in its [PDF report](runs.md#pdf-report), and the runs list can be filtered by it.
+
+- **Add** a library with the form at the top of the card.
+- **Edit** it with the pencil button. Renaming a library does not change the runs that use it: they keep the old name.
+- **Remove** it with the bin button. Runs that use the library keep its name.
+
+A library name that is still used by a run is added to the list again at the next start, see [Settings from the database](settings.md#settings-from-the-database).
 
 ## Run templates
 

@@ -32,7 +32,7 @@ myst_heading_anchors = 3
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
+exclude_patterns = ["_build", "README.md", "Thumbs.db", ".DS_Store"]
 
 # Add the repo-level logo/ dir so furo can find the light/dark logo images
 html_static_path = ["_static", "../logo"]

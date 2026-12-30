@@ -13,6 +13,8 @@ When creating or editing a run you can fill in:
 | **Status**        | Completed / Running / Pending / Failed              |
 | **Workflow**      | Selected from the registered workflow list          |
 | **Release tag**   | Fetched live from GitHub after a workflow is chosen |
+| **CRISPR screen library** | Only for the `crispr-screens` workflow, and only if [libraries](workflows.md#crispr-screen-libraries) have been added |
+| **Genome & release** | Reference genome and annotation release, e.g. `hg38` and `Ensembl 113`. Not shown for `crispr-screens` and `gps-orfeome`. See [Genome from the config](#genome-from-the-config) |
 | **Description**   | Short free-text summary                             |
 | **Tags**          | Tick from the default list; add new tags inline     |
 | **Notes**                | Long-form Markdown text                                    |
@@ -20,6 +22,16 @@ When creating or editing a run you can fill in:
 | **Shared storage path**  | Cloud/network path shared with the researcher (optional)   |
 
 ![Create New Run](_static/screenshots/create_new_run.png)
+
+### Importing a researcher's spreadsheet
+
+A researcher can fill in the run details in Excel:
+
+1. On the **Workflows** page, click **Download Template** and send the file to the researcher.
+2. They fill in the yellow cells: workflow, version, run date, status, description, genome, genome release, notes, and Yes or No for each default tag.
+3. On the new-run form, choose the returned file under **Import from researcher spreadsheet**.
+
+This only fills in the form. Choose the project, check the fields, and save the run yourself.
 
 ## Duplicate detection
 
@@ -29,7 +41,7 @@ NGS Tracker checks whether another non-trashed run already exists with the same 
 - **Web form (at creation)** — the same warning also fires as a flash message immediately after a new duplicate run is saved.
 - **REST API** — the create response body includes `"duplicate_warning": true` and `"duplicate_of": [<id>, ...]` alongside the normal 201 payload.
 
-The check is date-based (same day), not time-based, so re-running a pipeline later the same day is still flagged. Delete whichever run was submitted accidentally.
+The check is date-based (same day), not time-based, so re-running a pipeline later the same day is still flagged. Delete whichever run was submitted accidentally. Two runs are not flagged if both have a description and these differ, or if both have samples and these differ, see [Filtering by duplicates](#filtering-by-duplicates).
 
 ![duplicate_runs](_static/screenshots/duplicates.png)
 
@@ -45,20 +57,26 @@ Templates are stored in `~/.ngs-tracker/run_templates.json` and managed via the 
 
 ## Cloning a run
 
-The **Clone** button on a run detail page copies all settings (workflow, tag, description, tags, notes, backup locations) into a new run with status set to **Pending**. Use this for re-running a pipeline with the same parameters.
+The **Clone** button on a run detail page makes a new run in the same project, with status **Pending** and the current date, and opens it for editing. It copies the workflow, release tag, description, tags, notes, and backup records.
+
+The genome, genome release, CRISPR library, shared storage path, samples, and files are not copied. The backup records still point to the copies of the original run, so change them once the new run has its own backup.
 
 ## Config files
 
 Upload a YAML or JSON config/params file using the **Config** file type. If the file parses as a dictionary, it is displayed as a **collapsible tree** on the run detail page:
 
-- Top-level keys are expanded by default
-- Nested keys are shown inside `<details>` elements — click to expand
-- A **Collapse all / Expand all** button controls the entire tree at once
+- Top-level values are visible right away
+- Sections with nested keys are collapsed — click one to expand it
+- An **Expand all / Collapse all** button controls the entire tree at once
 - The raw file is always available for download
 
 Files that do not parse as YAML/JSON (e.g. a Nextflow Groovy `.config` file) are stored and available for download but no tree is shown.
 
 ![config](_static/screenshots/config.png)
+
+### Genome from the config
+
+When you upload a config file on the run detail page, empty genome fields of the run are filled in from it: **Genome** from the key `genome`, and **Genome release** from `ensembl_genome_build` (`113` becomes `Ensembl 113`). Fields that already have a value are kept. Config files attached via the REST API do not fill in these fields.
 
 ### Config diff
 
@@ -87,6 +105,10 @@ Upload a CSV or TSV sample sheet via the **Upload CSV** button on the run detail
 The sample sheet is rendered as a full scrollable table with a sticky header on the run detail page.
 
 ![samples](_static/screenshots/samples.png)
+
+### Samples from the config
+
+For some workflows, NGS Tracker can read the samples from the config file. An **Extract from config** button then appears in the sample sheet card. It opens a page where you choose which samples to link, and can change their names and descriptions. Confirming replaces the samples that were linked to the run before.
 
 ## Sample Info files
 
@@ -117,6 +139,7 @@ Multiple files can be uploaded at once. Each batch is assigned a **type** and an
 | Sample Info   | Metadata spreadsheets                                   |
 | QC            | MultiQC HTML, FastQC reports                            |
 | Results       | Count matrices, VCF files, peak calls                   |
+| Snakemake Log | Snakemake main log; the runtime is read from it         |
 | Other         | Anything else                                           |
 
 Images (PNG, JPG, SVG, WEBP, …) and PDFs open in an **inline lightbox** — no download required.
@@ -125,7 +148,7 @@ Images (PNG, JPG, SVG, WEBP, …) and PDFs open in an **inline lightbox** — no
 
 Upload a CSV file with exactly two columns — `sample` and `mapping_rate` — to get an interactive bar chart directly on the run detail page:
 
-```csv
+```text
 sample,mapping_rate
 Sample_A,87.3
 Sample_B,82.1
@@ -270,6 +293,14 @@ You can combine a status filter with a tag filter:
 /runs?status=failed&tag=RNA-seq
 ```
 
+## Filtering by tag
+
+Click one or more tags in the tag row above the runs table. With more than one tag, **Match** sets which runs are shown: **any (OR)** shows runs with at least one of the tags, **all (AND)** only runs with all of them. In a link, separate the tags with a comma:
+
+```
+/runs?tag=RNA-seq,pilot&tag_mode=and
+```
+
 ## Filtering by date range
 
 A **Date** row above the tag filter lets you narrow the list to runs within a specific period:
@@ -307,7 +338,7 @@ Select multiple runs on the runs list page and apply an action to all of them at
 **How to use:**
 
 1. Tick the checkbox on the left of one or more rows. A batch action bar appears above the table.
-2. The bar shows how many runs are selected and offers three actions:
+2. The bar shows how many runs are selected and offers four actions:
 
 | Action          | How                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------- |
@@ -379,4 +410,4 @@ The runs list shows **50 runs per page**. When there are more than 50 runs, a pa
 
 The current page, sort column, sort direction, tag filter, and status filter are all preserved in pagination links — navigating between pages does not reset your filters or sort order.
 
-Pagination is also supported via the [REST API](api.md) when querying `/api/runs`.
+The [REST API](api.md) has no pagination: `GET /api/runs` returns all matching runs at once.
