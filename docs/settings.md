@@ -176,7 +176,7 @@ Every snapshot is verified immediately after it is written:
 1. A **SHA-256 checksum** of the `.db.gz` file is computed and stored alongside it as a `.sha256` sidecar file.
 2. The snapshot is decompressed into a temporary file and SQLite's `PRAGMA integrity_check` is run to confirm the database is not corrupt.
 
-A snapshot that fails this check is kept, but marked as failed. NGS Tracker shows an error (or posts a failure message to Slack for a scheduled snapshot) that says whether the live database is damaged too. Failed snapshots do not count towards **Keep**, so they never replace an intact one, and only the newest of them is kept.
+A snapshot that fails this check is kept, but marked as failed. NGS Tracker shows an error (or posts a failure message to Slack for a scheduled snapshot) that says whether the live database is damaged too. Failed snapshots, including those that changed on disk later, do not count towards **Keep** and cannot be restored from Settings. They never replace an intact one, and only the newest of them is kept.
 
 The **Restore Snapshot** table shows an **Integrity** badge for each snapshot:
 

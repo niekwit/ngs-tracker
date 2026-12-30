@@ -58,10 +58,17 @@ def _sha256(path: Path) -> str:
 _INTEGRITY_FAILED = "integrity_check failed"
 
 
-def _failed_integrity_check(gz_path: Path) -> bool:
-    """True if this snapshot failed SQLite's integrity_check when written."""
+def _is_damaged(gz_path: Path) -> bool:
+    """True if this snapshot failed the integrity check, or changed since.
+
+    Snapshots without a checksum predate these checks and are not judged.
+    """
     sidecar = _sidecar(gz_path)
-    return sidecar.exists() and _INTEGRITY_FAILED in sidecar.read_text()
+    try:
+        return sidecar.exists() and sidecar.read_text().strip() != _sha256(gz_path)
+    except OSError as exc:
+        _log.warning("Could not check snapshot %s: %s", gz_path.name, exc)
+        return False
 
 
 def _uploads_failed_marker(gz_path: Path) -> Path:
@@ -376,7 +383,7 @@ def _rclone_sync(local_dir: Path, remote: str) -> None:
 def _expired(names: list[str], failed: list[str], protect_ts: str | None) -> list[str]:
     """Timestamps beyond the keep limit, given all of them.
 
-    Snapshots that failed the integrity check don't count towards the limit, so
+    Damaged snapshots (see _is_damaged) don't count towards the limit, so
     they never replace an intact one. Only the newest of them is kept.
     """
     intact = sorted((ts for ts in names if ts not in failed), reverse=True)
@@ -391,7 +398,7 @@ def _prune_snapshots(dest_root: Path, protect_ts: str | None = None) -> None:
         p.name[len("ngs_tracker_") : -len(".db.gz")]: p
         for p in db_dir.glob("ngs_tracker_*.db.gz")
     }
-    failed = [ts for ts, p in snapshots.items() if _failed_integrity_check(p)]
+    failed = [ts for ts, p in snapshots.items() if _is_damaged(p)]
     for ts in _expired(list(snapshots), failed, protect_ts):
         old = snapshots[ts]
         old.unlink(missing_ok=True)
@@ -560,8 +567,12 @@ def restore_with_safety_copy(ts: str, engine) -> list[str]:
     """
     backup_dir = get_snapshot_backup_dir()
     target = Path(backup_dir) / "db" / f"ngs_tracker_{ts}.db.gz"
-    if backup_dir and target.exists() and not _snapshot_intact(target):
-        raise RuntimeError("this snapshot is corrupt, so nothing was changed.")
+    if backup_dir and target.exists():
+        if _is_damaged(target) or not _snapshot_intact(target):
+            raise RuntimeError(
+                "this snapshot is damaged, or was modified after it was made, so "
+                "nothing was changed."
+            )
 
     # Forced, because files added directly to the storage directory are not in
     # the database but would be deleted by the restore.

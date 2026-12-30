@@ -190,6 +190,11 @@ def main() -> int:
         execute("DELETE FROM t WHERE rowid = (SELECT max(rowid) FROM t)")
         backup.run_snapshot()
 
+        # Damaged ones are kept besides the limit; not part of what follows
+        for path in snaps():
+            if backup._is_damaged(path):
+                path.unlink()
+
         print("\nPruning and restore...\n")
         check("pruned to the keep limit", len(snaps()) == 3)
         for v in (4, 5, 6):
@@ -307,7 +312,7 @@ def main() -> int:
 
         print("\nSnapshots failing the integrity check...\n")
         backup.run_snapshot()
-        good = {ts_of(p) for p in snaps() if not backup._failed_integrity_check(p)}
+        good = {ts_of(p) for p in snaps() if not backup._is_damaged(p)}
         good_uploads = {
             ts for ts in good if uploads_copy(f"ngs_tracker_{ts}.db.gz").exists()
         }
@@ -338,6 +343,21 @@ def main() -> int:
         check("it is listed as failed", listed[max(now)] == "fail")
         check("the others are listed as ok", all(listed[ts] == "ok" for ts in good))
         check("the next snapshot is written again", backup.run_snapshot()[0])
+
+        # A valid database, but not the one that was saved
+        changed = snaps()[0]
+        content = gzip.decompress(changed.read_bytes())
+        changed.write_bytes(gzip.compress(content, compresslevel=1))
+        try:
+            backup.restore_with_safety_copy(ts_of(changed), mock.Mock())
+            refused = False
+        except RuntimeError:
+            refused = True
+        check("snapshot modified on disk is not restored", refused and 12 in rows())
+        intact = [p for p in snaps() if not backup._is_damaged(p)]
+        with mock.patch.object(backup, "get_snapshot_keep", lambda: len(intact)):
+            backup.run_snapshot()
+        check("and does not replace intact ones", all(p.exists() for p in intact))
 
         bad_target = snaps()[-1]
         bad_target.write_bytes(b"corrupt")
