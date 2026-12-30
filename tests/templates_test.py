@@ -29,6 +29,15 @@ def check(label: str, condition: bool, detail="") -> None:
         failed.append(label)
 
 
+def unsafe_handlers(template: str) -> list[str]:
+    """Event handlers in a template that have a value inserted into them."""
+    return re.findall(
+        r"""\son\w+\s*=\s*(?:"[^"]*\{\{|'[^']*\{\{)|\bconfirm\(\s*["'`][^\n]*\{\{""",
+        template,
+        re.IGNORECASE,
+    )
+
+
 class Confirmations(HTMLParser):
     """Collects the confirmation message of every form, as a browser reads it."""
 
@@ -64,16 +73,24 @@ def main() -> int:
     print("\nTemplates...\n")
     for path in sorted((REPO / "templates").rglob("*.html")):
         text = path.read_text(encoding="utf-8")
-        handlers = re.findall(r"""\son\w+=(?:"[^"]*\{\{|'[^']*\{\{)""", text)
-        broken = "confirm('" in text and re.search(r"confirm\('[^\n]*\{\{", text)
-        if handlers or broken:
+        handlers = unsafe_handlers(text)
+        if handlers:
             check(f"{path.name}: no values in event handlers", False, handlers)
-    check("event handlers checked", True)
+    for example in (
+        """<form onsubmit="return confirm('Delete {{ x }}?')">""",
+        """<form onsubmit = 'return confirm("Delete {{ x }}?")'>""",
+        """<form onsubmit="return confirm('Delete "{{ x }}"?')">""",
+        """<a ONCLICK="go({{ x }})">""",
+    ):
+        check(f"found: {example}", unsafe_handlers(example))
+    check(
+        "not found: data-confirm", not unsafe_handlers('<form data-confirm="{{ x }}">')
+    )
     base = (REPO / "templates" / "base.html").read_text(encoding="utf-8")
     check(
         "Markdown is only shown after sanitising",
         re.findall(r"marked\.parse", base) == ["marked.parse"]
-        and "DOMPurify.sanitize(marked.parse(raw)" in base,
+        and "DOMPurify.sanitize(marked.parse(text)" in base,
     )
 
     sys.path.insert(0, str(REPO))
@@ -106,6 +123,11 @@ def main() -> int:
             ]
         )
         db.session.commit()
+
+    check(
+        "confirmations work before the libraries are loaded",
+        "data-confirm" in base.split("</head>")[0],
+    )
 
     print("\nConfirmations with quotes in the name...\n")
     for url, action in {
